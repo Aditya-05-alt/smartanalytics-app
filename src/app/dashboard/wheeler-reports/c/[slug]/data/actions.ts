@@ -7,7 +7,8 @@ import { adminClient } from '@/lib/wheelerReports/supabase/server';
 import { loadStores } from '@/lib/wheelerReports/data';
 import { parseLeadExport } from '@/lib/wheelerReports/leadImport';
 import { parseGoogleReport, readSheet } from '@/lib/wheelerReports/googleReportImport';
-import { logRun, replaceAdStats, syncClient } from '@/lib/wheelerReports/sync';
+import { logRun, replaceAdStats, syncClient, syncWarehouseMeta } from '@/lib/wheelerReports/sync';
+import { syncWarehouseClonesForClient, type WarehouseCloneKind } from '@/lib/wheelerReports/warehouseClone';
 import { isISODate, monthEnd, todayInZone } from '@/lib/wheelerReports/dates';
 import { SCOUT_AL_SLUG, syncScoutLeadsForClient } from '@/lib/wheelerReports/scoutLeads';
 import type { Platform } from '@/lib/wheelerReports/types';
@@ -128,6 +129,29 @@ export async function syncScoutLeads(slug: string, _prev: Result, form: FormData
   const from = optDate(form.get('from')) || `${today.slice(0, 7)}-01`;
   const to = optDate(form.get('to')) || today;
   const res = await syncScoutLeadsForClient(sb, client, { from, to });
+  revalidatePath(`/dashboard/wheeler-reports/c/${slug}`, 'layout');
+  return { ok: res.ok, message: res.message };
+}
+
+/** Pull Meta account-daily spend from Wheeler warehouse into this client's ad_stats. */
+export async function syncWarehouseMetaNow(slug: string, _prev: Result, form: FormData): Promise<Result> {
+  const { client, sb } = await setup(slug);
+  const from = optDate(form.get('from'));
+  const to = optDate(form.get('to'));
+  const res = await syncWarehouseMeta(sb, client, from && to ? { from, to } : undefined);
+  revalidatePath(`/dashboard/wheeler-reports/c/${slug}`, 'layout');
+  return { ok: res.ok, message: res.message };
+}
+
+/** Fetch warehouse Meta / Google / GA4 into local smart_warehouse_* clone tables. */
+export async function syncWarehouseClonesNow(slug: string, _prev: Result, form: FormData): Promise<Result> {
+  const { client, sb } = await setup(slug);
+  const today = todayInZone(client.timezone);
+  const from = optDate(form.get('from')) || `${today.slice(0, 7)}-01`;
+  const to = optDate(form.get('to')) || today;
+  const kinds = (['meta', 'google', 'ga4'] as WarehouseCloneKind[]).filter((k) => form.get(k) === 'on' || form.get(k) === '1' || form.get(`kind_${k}`) === 'on');
+  const selected = kinds.length ? kinds : (['meta', 'google', 'ga4'] as WarehouseCloneKind[]);
+  const res = await syncWarehouseClonesForClient(sb, client, selected, { from, to });
   revalidatePath(`/dashboard/wheeler-reports/c/${slug}`, 'layout');
   return { ok: res.ok, message: res.message };
 }

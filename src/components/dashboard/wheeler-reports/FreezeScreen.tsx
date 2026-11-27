@@ -18,27 +18,22 @@ function useLoadPercent(active: boolean) {
   return Math.round(percent);
 }
 
-/** Same freeze overlay as VDP Analysis (adc-table-overlay + % loader). */
+/** Centered percent spinner only (no green top progress bar). */
 export default function FreezeScreen({ active = true }: { active?: boolean }) {
   const loadPercent = useLoadPercent(active);
   if (!active) return null;
 
   return (
-    <>
-      <div className="adc-nav-progress wr-nav-progress" role="progressbar" aria-label="Loading" aria-busy="true">
-        <div className="adc-nav-progress-bar" />
+    <div
+      className="adc-table-overlay wr-loading-overlay"
+      role="status"
+      aria-live="polite"
+      aria-label={`Loading ${loadPercent}%`}
+    >
+      <div className="adc-table-loader dealer-compare-loader">
+        <span className="adc-table-spinner" aria-hidden />
+        <span className="adc-table-loader-text">Loading {loadPercent}%</span>
       </div>
-      <div
-        className="adc-table-overlay wr-loading-overlay"
-        role="status"
-        aria-live="polite"
-        aria-label={`Loading ${loadPercent}%`}
-      >
-        <div className="adc-table-loader dealer-compare-loader">
-          <span className="adc-table-spinner" aria-hidden />
-          <span className="adc-table-loader-text">Loading {loadPercent}%</span>
-        </div>
-      </div>
-    </>
+    </div>
   );
 }

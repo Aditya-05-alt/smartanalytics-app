@@ -16,6 +16,7 @@
     "google-auth-library": "^10.6.2",
     "next": "^15.5.18",
     "papaparse": "^5.7.1",
+    "postgres": "^4.1.1",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "server-only": "^0.0.1",

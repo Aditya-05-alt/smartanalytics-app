@@ -37,6 +37,105 @@ describe('buildReport (synthetic)', () => {
     const r = buildReport({ ...base, from: '2026-11-01', to: '2026-11-15', ads: [ad({ campaign_id: '9', store_id: null })], leads: [lead({ campaign: '9' })] });
     expect(r.googleByStore.find((x) => x.store.startsWith('All locations'))).toMatchObject({ leads: 1 });
   });
+  it('attaches paid website leads to warehouse Meta account spend on Facebook by campaign', () => {
+    const r = buildReport({
+      ...base,
+      from: '2026-11-01',
+      to: '2026-11-30',
+      ads: [
+        ad({
+          platform: 'meta',
+          campaign_id: 'wh-acct-972140550428384',
+          campaign_name: 'Meta account 972140550428384',
+          channel: 'Facebook',
+          campaign_group: 'Warehouse',
+          store_id: null,
+          cost: 7500,
+          impressions: 1000,
+          clicks: 100,
+          search_impression_share: null,
+          source: 'api',
+          date_from: '2026-11-01',
+          date_to: '2026-11-30',
+        }),
+      ],
+      leads: [
+        lead({ source: 'facebook', medium: 'cpc', campaign: '120249007369030186', lead_type: 'unlock_price' }),
+        lead({ source: 'facebook', medium: 'cpc', campaign: '120249006983470186', lead_type: 'financing' }),
+        lead({ source: 'facebook', medium: 'referral', campaign: '', lead_type: 'contact_form' }),
+      ],
+    });
+    const acct = r.metaByCampaign.find((x) => String(x.campaign).startsWith('Meta account'));
+    const referral = r.metaByCampaign.find((x) => x.campaign === 'facebook.com referral');
+    const orphanCamp = r.metaByCampaign.find((x) => String(x.campaign).includes('120249007369030186'));
+    expect(acct).toMatchObject({ leads: 2, spend: 7500 });
+    expect(acct?.cost_per_lead).toBeCloseTo(3750);
+    expect(acct?.link_campaign).toBeNull();
+    expect(referral).toMatchObject({ leads: 1, spend: null });
+    expect(orphanCamp).toBeUndefined();
+  });
+  it('allocates account-level Meta spend across stores by Facebook lead share', () => {
+    const r = buildReport({
+      ...base,
+      from: '2026-11-01',
+      to: '2026-11-30',
+      ads: [
+        ad({
+          platform: 'meta',
+          campaign_id: 'wh-acct-1',
+          campaign_name: 'Meta account 1',
+          channel: 'Facebook',
+          campaign_group: 'Warehouse',
+          store_id: null,
+          cost: 270,
+          search_impression_share: null,
+          source: 'api',
+          date_from: '2026-11-01',
+          date_to: '2026-11-30',
+        }),
+      ],
+      leads: [
+        lead({ store_id: 's1', source: 'facebook', medium: 'cpc', campaign: '' }),
+        lead({ store_id: 's1', source: 'facebook', medium: 'cpc', campaign: '' }),
+        lead({ store_id: 's2', source: 'facebook', medium: 'paid', campaign: '' }),
+      ],
+    });
+    const jackson = r.metaByStore.find((x) => x.store === 'Jackson, TN');
+    const columbia = r.metaByStore.find((x) => x.store === 'Columbia, TN');
+    const shared = r.metaByStore.find((x) => x.store.startsWith('All locations'));
+    const all = r.metaByStore.find((x) => x.store === 'All stores');
+    expect(jackson).toMatchObject({ leads: 2, spend: 180 });
+    expect(columbia).toMatchObject({ leads: 1, spend: 90 });
+    expect(shared).toBeUndefined();
+    expect(all).toMatchObject({ leads: 3, spend: 270 });
+    expect(jackson?.cost_per_lead).toBeCloseTo(90);
+  });
+  it('attributes Google and Facebook spend on By channels and sums them on All channels', () => {
+    const r = buildReport({
+      ...base,
+      from: '2026-11-01',
+      to: '2026-11-15',
+      ads: [
+        ad({ cost: 150 }),
+        ad({
+          platform: 'meta', campaign_id: 'm1', campaign_name: 'FB', channel: 'Facebook',
+          campaign_group: 'Manual', cost: 90, search_impression_share: null, source: 'manual',
+        }),
+      ],
+      leads: [
+        lead({}),
+        lead({ source: 'facebook', medium: 'cpc', campaign: 'm1' }),
+        lead({ source: '(direct)', medium: '(none)' }),
+      ],
+    });
+    const googleRow = r.leadsByChannel.find((x) => x.source_key === 'google_ads');
+    const fbRow = r.leadsByChannel.find((x) => x.source_key === 'facebook');
+    const allRow = r.leadsByChannel.find((x) => x.source_key === 'all');
+    expect(googleRow?.spend).toBeCloseTo(150);
+    expect(fbRow?.spend).toBeCloseTo(90);
+    expect(allRow?.spend).toBeCloseTo(240);
+    expect(allRow?.leads).toBe(3);
+  });
 });
 
 // Checks against the October and November figures of the original dashboard,

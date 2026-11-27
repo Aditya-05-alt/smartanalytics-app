@@ -7,6 +7,7 @@ import { env } from './env';
 import { loadStores } from './data';
 import { fetchGoogleAdsDaily } from './integrations/googleAds';
 import { fetchMetaDaily } from './integrations/metaAds';
+import { fetchWarehouseMetaDaily } from './integrations/warehouseMeta';
 import type { AdStat, Client, Platform } from './types';
 
 const CHUNK = 500;
@@ -98,4 +99,36 @@ export async function syncClient(sb: SupabaseClient, client: Client, platforms: 
     }
   }
   return results;
+}
+
+/**
+ * Pull Meta campaign-daily spend from the Wheeler warehouse into ad_stats
+ * (falls back to account-daily if campaign stats are empty).
+ * Replaces Meta rows for the date range (same path as Meta API sync).
+ */
+export async function syncWarehouseMeta(
+  sb: SupabaseClient,
+  client: Client,
+  range?: { from: string; to: string },
+) {
+  if (!env.warehouse.configured()) {
+    return { ok: false as const, message: 'WAREHOUSE_URL is not set on the server (.env.local).' };
+  }
+  const to = range?.to ?? todayInZone(client.timezone);
+  const from = range?.from ?? addDays(to, -env.syncLookbackDays());
+  try {
+    const stores = await loadStores(sb, client.id);
+    const r = await logRun(sb, client.id, 'warehouse_meta', async () => {
+      const pulled = await fetchWarehouseMetaDaily(client, from, to, stores);
+      const saved = await replaceAdStats(sb, client.id, 'meta', from, to, async () => pulled.stats, { widen: false });
+      const unit = pulled.level === 'campaign' ? 'campaign-days' : 'account-days';
+      return {
+        rows: saved.rows,
+        message: `${pulled.mappingName}: ${saved.rows} ${unit}, ${saved.from} to ${saved.to} (accounts ${pulled.accounts.join(', ')})`,
+      };
+    });
+    return { ok: true as const, message: r.message ?? `${r.rows} rows` };
+  } catch (e) {
+    return { ok: false as const, message: e instanceof Error ? e.message : String(e) };
+  }
 }

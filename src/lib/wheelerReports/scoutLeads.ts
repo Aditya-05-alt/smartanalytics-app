@@ -13,6 +13,16 @@ import type { Client, Store } from './types';
 export const SCOUT_AL_SLUG = 'al-rv-sales';
 export const SCOUT_AL_TENANT = 'al-rv-sales';
 
+/**
+ * A&L only: Scout's from/to filter uses the UTC calendar day of created_at.
+ * Storing lead_date in America/New_York shifts ~1 day at night and makes
+ * ranges like Nov 1–15 disagree with Scout by ~25–30 leads. Match Scout.
+ */
+export function scoutLeadCalendarDate(createdAt: Date, timeZone: string, slug?: string): string {
+  if (slug === SCOUT_AL_SLUG) return createdAt.toISOString().slice(0, 10);
+  return dateInZone(createdAt, timeZone);
+}
+
 type ScoutClickIds = {
   gclid?: string | null;
   gbraid?: string | null;
@@ -77,7 +87,7 @@ export function mapScoutLead(
   lead: ScoutLead,
   stores: Pick<Store, 'id' | 'lead_locations'>[],
   timeZone: string,
-  opts: { from?: string; to?: string } = {},
+  opts: { from?: string; to?: string; slug?: string } = {},
 ): { lead: LeadImportResult['leads'][number] | null; unknownLocation: string | null; skippedOutside: boolean; bad: boolean } {
   const byLocation = new Map<string, string>();
   for (const s of stores) for (const loc of s.lead_locations) byLocation.set(loc.trim().toLowerCase(), s.id);
@@ -86,7 +96,7 @@ export function mapScoutLead(
   const t = lead.created_at ? new Date(lead.created_at) : null;
   if (!id || !t || Number.isNaN(t.getTime())) return { lead: null, unknownLocation: null, skippedOutside: false, bad: true };
 
-  const date = dateInZone(t, timeZone);
+  const date = scoutLeadCalendarDate(t, timeZone, opts.slug);
   if ((opts.from && date < opts.from) || (opts.to && date > opts.to)) {
     return { lead: null, unknownLocation: null, skippedOutside: true, bad: false };
   }
@@ -145,7 +155,7 @@ export function mapScoutLeads(
   leads: ScoutLead[],
   stores: Pick<Store, 'id' | 'lead_locations'>[],
   timeZone: string,
-  opts: { from?: string; to?: string } = {},
+  opts: { from?: string; to?: string; slug?: string } = {},
 ): LeadImportResult {
   const out: LeadImportResult = { leads: [], skippedOutsideDates: 0, unknownLocations: {}, badRows: 0 };
   for (const raw of leads) {
@@ -236,7 +246,10 @@ export async function syncScoutLeadsForClient(
     return { ok: false, rows: 0, message: 'SCOUT_RV_API_KEY is missing on the server.' };
   }
 
-  const to = range?.to ?? todayInZone(client.timezone);
+  // A&L date windows follow Scout (UTC calendar days), including "today".
+  const to =
+    range?.to ??
+    (client.slug === SCOUT_AL_SLUG ? new Date().toISOString().slice(0, 10) : todayInZone(client.timezone));
   const from = range?.from ?? addDays(to, -(scoutLeadsLookbackDays() - 1));
 
   try {
@@ -249,7 +262,9 @@ export async function syncScoutLeadsForClient(
         to,
         baseUrl: env.scout.leadsUrl(),
       });
-      const imp = mapScoutLeads(raw, stores, client.timezone, { from, to });
+      const imp = mapScoutLeads(raw, stores, client.timezone, { from, to, slug: client.slug });
+      const scoutIds = new Set(imp.leads.map((l) => l.external_id));
+
       for (let i = 0; i < imp.leads.length; i += 500) {
         const chunk = imp.leads.slice(i, i + 500).map((l) => ({
           ...l,
@@ -260,23 +275,37 @@ export async function syncScoutLeadsForClient(
         if (error) throw new Error(error.message);
       }
 
-      const { data: removed, error: delErr } = await sb
+      // Drop anything in this window that Scout no longer returns (old NY dates, CSV, GA4).
+      // Keeps any selected Media Cost range identical to Scout for A&L.
+      const { data: existing, error: existErr } = await sb
         .from('wheeler_reports_leads')
-        .delete()
+        .select('external_id')
         .eq('client_id', client.id)
         .gte('lead_date', from)
-        .lte('lead_date', to)
-        .like('external_id', 'ga4|%')
-        .select('id');
-      if (delErr) throw new Error(delErr.message);
+        .lte('lead_date', to);
+      if (existErr) throw new Error(existErr.message);
+      const orphans = (existing ?? []).map((r) => r.external_id).filter((id) => id && !scoutIds.has(id));
+      let removedOrphans = 0;
+      for (let i = 0; i < orphans.length; i += 200) {
+        const chunk = orphans.slice(i, i + 200);
+        const { error: delErr, count } = await sb
+          .from('wheeler_reports_leads')
+          .delete({ count: 'exact' })
+          .eq('client_id', client.id)
+          .in('external_id', chunk);
+        if (delErr) throw new Error(delErr.message);
+        removedOrphans += count ?? chunk.length;
+      }
 
       const unknown = Object.entries(imp.unknownLocations).map(([k, n]) => `${k} (${n})`).join(', ');
+      const dateBasis = client.slug === SCOUT_AL_SLUG ? 'UTC (matches Scout)' : client.timezone;
       return {
         rows: imp.leads.length,
         message:
           `Scout API: ${imp.leads.length} leads saved for ${from} to ${to}` +
           (total ? ` (API total ${total})` : '') +
-          `. Removed ${removed?.length ?? 0} GA4 synthetic leads.` +
+          ` · lead_date=${dateBasis}` +
+          `. Removed ${removedOrphans} non-Scout rows in range.` +
           (imp.skippedOutsideDates ? ` ${imp.skippedOutsideDates} outside the dates were skipped.` : '') +
           (unknown ? ` No store matched: ${unknown}.` : '') +
           (imp.badRows ? ` ${imp.badRows} rows had no id or date.` : '') +

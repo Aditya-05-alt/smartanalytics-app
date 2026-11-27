@@ -78,6 +78,29 @@ export default async function ReportBody({
       </section>
 
       <div className="grid">
+        {/* <Card id="t-channels" title="By channels" sub="Scout website leads by source — Google Ads + Meta spend on paid rows; All channels = Total spend — click any lead count" wide>
+          <Table {...total(r.leadsByChannel)} cols={[
+            { key: 'channel', label: 'Channel', left: true },
+            {
+              key: 'leads', label: 'Leads', bold: true,
+              fmt: (v, row) => {
+                const key = String(row.source_key ?? '');
+                if (key === 'all') return L(v, { channel: 'all', store: 'All stores' });
+                return L(v, { channel: 'all', source: key, store: 'All stores' });
+              },
+            },
+            { key: 'share', label: '% of leads', fmt: (v) => PCT(v as number) },
+            {
+              key: 'spend', label: 'Spend',
+              fmt: (v) => (v == null || v === '' ? '—' : USD2(v as number)),
+            },
+            {
+              key: 'cost_per_lead', label: 'Cost / lead', bold: true,
+              fmt: (v) => (v == null || v === '' ? '—' : USD2(v as number)),
+            },
+          ]} />
+        </Card> */}
+
         <Card id="t-leads" title="1. Leads by store" sub="full source break-up, website leads — click any lead count" wide>
           <Table {...total(r.leadsByStore)} cols={[
             { key: 'store', label: 'Store', left: true },
@@ -145,12 +168,42 @@ export default async function ReportBody({
             { key: 'impressions', label: 'Impr.', fmt: (v) => NUM(v as number) },
             { key: 'clicks', label: 'Clicks', fmt: (v) => NUM(v as number) },
             { key: 'ctr', label: 'CTR', fmt: (v) => PCT(v as number, 1) },
-            { key: 'platform_leads', label: 'Meta leads', fmt: (v, row) => L(v, { channel: 'facebook', campaign: String(row.campaign ?? '') }) },
-            { key: 'leads', label: 'Website leads', bold: true, fmt: (v, row) => L(v, { channel: 'facebook', campaign: String(row.campaign ?? '') }) },
+            {
+              key: 'platform_leads', label: 'Meta leads',
+              fmt: (v, row) => {
+                const camp = row.link_campaign == null ? undefined : String(row.link_campaign || row.campaign || '');
+                return L(v, { channel: 'facebook', ...(camp ? { campaign: camp } : {}) });
+              },
+            },
+            {
+              key: 'leads', label: 'Website leads', bold: true,
+              fmt: (v, row) => {
+                const camp = row.link_campaign == null ? undefined : String(row.link_campaign || row.campaign || '');
+                return L(v, { channel: 'facebook', ...(camp ? { campaign: camp } : {}) });
+              },
+            },
             { key: 'cost_per_lead', label: 'Cost / lead', fmt: (v) => USD2(v as number) },
-            { key: 'price_unlock', label: 'Price unlock', fmt: (v, row) => L(v, { channel: 'facebook', campaign: String(row.campaign ?? ''), leadType: 'unlock_price' }) },
-            { key: 'payment_calc', label: 'Payment calc', fmt: (v, row) => L(v, { channel: 'facebook', campaign: String(row.campaign ?? ''), leadType: 'financing' }) },
-            { key: 'other_forms', label: 'Other forms', fmt: (v, row) => L(v, { channel: 'facebook', campaign: String(row.campaign ?? ''), leadType: 'other' }) },
+            {
+              key: 'price_unlock', label: 'Price unlock',
+              fmt: (v, row) => {
+                const camp = row.link_campaign == null ? undefined : String(row.link_campaign || row.campaign || '');
+                return L(v, { channel: 'facebook', leadType: 'unlock_price', ...(camp ? { campaign: camp } : {}) });
+              },
+            },
+            {
+              key: 'payment_calc', label: 'Payment calc',
+              fmt: (v, row) => {
+                const camp = row.link_campaign == null ? undefined : String(row.link_campaign || row.campaign || '');
+                return L(v, { channel: 'facebook', leadType: 'financing', ...(camp ? { campaign: camp } : {}) });
+              },
+            },
+            {
+              key: 'other_forms', label: 'Other forms',
+              fmt: (v, row) => {
+                const camp = row.link_campaign == null ? undefined : String(row.link_campaign || row.campaign || '');
+                return L(v, { channel: 'facebook', leadType: 'other', ...(camp ? { campaign: camp } : {}) });
+              },
+            },
           ]} />
         </Card>
 

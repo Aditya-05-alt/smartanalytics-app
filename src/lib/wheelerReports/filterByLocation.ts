@@ -1,3 +1,4 @@
+import { isMeta } from './leadSources';
 import type { AdStat, Lead, MediaSpend, OtherCost, Sale, Store } from './types';
 
 type Rows = {
@@ -46,11 +47,22 @@ export function filterRowsByLocation<T extends Rows>(
   );
   if (!ids.size) return rows;
 
+  const leads = rows.leads.filter((l) => l.store_id != null && ids.has(l.store_id));
+  const assignedAds = rows.ads.filter((a) => a.store_id != null && ids.has(a.store_id));
+  // Account-level Meta (store_id null) has no store tag. Keep it and scale cost to this
+  // location's share of all Facebook website leads so per-store CPL stays consistent.
+  const allFb = rows.leads.filter(isMeta).length;
+  const filteredFb = leads.filter(isMeta).length;
+  const metaShare = allFb > 0 ? filteredFb / allFb : 0;
+  const sharedMeta = rows.ads
+    .filter((a) => a.platform === 'meta' && !a.store_id)
+    .map((a) => ({ ...a, cost: a.cost * metaShare }));
+
   return {
     ...rows,
     stores: rows.stores.filter((s) => ids.has(s.id)),
-    leads: rows.leads.filter((l) => l.store_id != null && ids.has(l.store_id)),
-    ads: rows.ads.filter((a) => a.store_id != null && ids.has(a.store_id)),
+    leads,
+    ads: [...assignedAds, ...sharedMeta],
     media: rows.media.filter((m) => ids.has(m.store_id)),
     sales: rows.sales.filter((s) => ids.has(s.store_id)),
     other: rows.other.filter((o) => o.store_id != null && ids.has(o.store_id)),

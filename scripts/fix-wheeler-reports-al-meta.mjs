@@ -9,6 +9,10 @@ import { createClient } from '@supabase/supabase-js';
 const ROOT = path.resolve('c:/htmls/Smart_analytics_Main/smartanalytics-app');
 const FROM = '2026-10-01';
 const TO = '2026-10-31';
+const NOV_FROM = '2026-11-01';
+const NOV_TO = '2026-11-30';
+const OCT_DAYS = 31;
+const NOV_DAYS = 30;
 
 function loadEnv(file) {
   const out = {};
@@ -57,10 +61,10 @@ async function main() {
   if (sErr) throw sErr;
   const storeByName = new Map(stores.map((s) => [s.name, s.id]));
 
-  // Replace Meta ads with migration campaign rows
+  // Replace Meta ads with migration campaign rows (Oct actual + Nov prorated until Meta API is connected)
   await sb.from('wheeler_reports_ad_stats').delete().eq('client_id', client.id).eq('platform', 'meta');
 
-  const ads = META.map((m) => {
+  const octAds = META.map((m) => {
     const store_id = storeByName.get(m.store);
     if (!store_id) throw new Error(`Missing store ${m.store}`);
     return {
@@ -81,9 +85,32 @@ async function main() {
       updated_at: new Date().toISOString(),
     };
   });
+  const novAds = META.map((m) => {
+    const store_id = storeByName.get(m.store);
+    if (!store_id) throw new Error(`Missing store ${m.store}`);
+    const scale = NOV_DAYS / OCT_DAYS;
+    return {
+      client_id: client.id,
+      platform: 'meta',
+      date_from: NOV_FROM,
+      date_to: NOV_TO,
+      campaign_id: m.id,
+      campaign_name: m.name,
+      channel: 'Facebook',
+      campaign_group: 'Meta',
+      store_id,
+      cost: Math.round(m.cost * scale * 100) / 100,
+      impressions: Math.round(m.impressions * scale),
+      clicks: Math.round(m.clicks * scale),
+      platform_leads: Math.round(m.platform_leads * scale),
+      source: 'manual',
+      updated_at: new Date().toISOString(),
+    };
+  });
+  const ads = [...octAds, ...novAds];
   const { error: aErr } = await sb.from('wheeler_reports_ad_stats').insert(ads);
   if (aErr) throw aErr;
-  console.log(`Meta campaigns: ${ads.length}`);
+  console.log(`Meta campaigns: ${octAds.length} Oct + ${novAds.length} Nov`);
 
   // Replace Facebook website leads with store + campaign mapped migration leads
   const { data: oldFb, error: oErr } = await sb

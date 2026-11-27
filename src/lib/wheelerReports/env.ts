@@ -56,4 +56,10 @@ export const env = {
     leadsUrl: () =>
       opt('SCOUT_RV_LEADS_URL', 'https://www.scout-rv.com/api/content-api/v1/leads'),
   },
+
+  /** Wheeler read-only data warehouse (Meta / Google / GA4). Server-only. */
+  warehouse: {
+    configured: () => !!(process.env.WAREHOUSE_URL || process.env.WAREHOUSE_DATABASE_URL),
+    url: () => req('WAREHOUSE_URL', 'WAREHOUSE_DATABASE_URL'),
+  },
 };

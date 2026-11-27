@@ -6,7 +6,6 @@ import CalendarRangePicker, {
   rangePickerValueFromISO,
   resolveRangePickerValue,
 } from '@/components/dashboard/CalendarRangePicker';
-import { useFreezeNav } from './FreezeContext';
 import LocationMultiSelect from './LocationMultiSelect';
 import { serializeLocations } from '@/lib/wheelerReports/filterByLocation';
 
@@ -30,7 +29,6 @@ export default function ReportDateControls({
   slug, from, to, locationsSelected, locations, months, quick, maxDate,
 }: Props) {
   const router = useRouter();
-  const { navigate } = useFreezeNav();
   const [pending, startTransition] = useTransition();
   const [sel, setSel] = useState({ from, to, locations: locationsSelected });
   useEffect(() => {
@@ -65,11 +63,12 @@ export default function ReportDateControls({
     return a.every((x) => sb.has(x));
   };
 
+  // Soft replace — no freeze overlay / green bar; Suspense shows table skeleton.
   const go = (f: string, t: string, locs = sel.locations) => {
     if (f === sel.from && t === sel.to && sameLocs(locs, sel.locations)) return;
     setSel({ from: f, to: t, locations: locs });
     startTransition(() => {
-      navigate(reportHref(f, t, locs));
+      router.replace(reportHref(f, t, locs));
     });
   };
 

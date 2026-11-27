@@ -23,6 +23,33 @@ export async function loadStores(sb: SupabaseClient, clientId: string): Promise<
   return (data ?? []) as Store[];
 }
 
+function normalizeAds(ads: AdStat[]): AdStat[] {
+  const n = (v: unknown) => (v == null ? null : Number(v));
+  const day = (v: unknown) => String(v ?? '').slice(0, 10);
+  return ads.map((r) => ({
+    ...r,
+    date_from: day(r.date_from),
+    date_to: day(r.date_to),
+    cost: Number(r.cost),
+    impressions: Number(r.impressions),
+    clicks: Number(r.clicks),
+    search_impression_share: n(r.search_impression_share),
+    platform_leads: n(r.platform_leads),
+  }));
+}
+
+/** Leads page only needs stores + leads + ads (campaign labels) — skip media/sales/other. */
+export async function loadLeadsPageRows(sb: SupabaseClient, clientId: string, from: string, to: string) {
+  const [stores, leads, ads] = await Promise.all([
+    loadStores(sb, clientId),
+    all<Lead>((a, b) => sb.from('wheeler_reports_leads').select('external_id, store_id, lead_date, source, medium, campaign, lead_type, form, contact_name')
+      .eq('client_id', clientId).gte('lead_date', from).lte('lead_date', to).order('lead_date').range(a, b)),
+    all<AdStat>((a, b) => sb.from('wheeler_reports_ad_stats').select('platform, date_from, date_to, campaign_id, campaign_name, channel, campaign_group, store_id, cost, impressions, clicks, search_impression_share, platform_leads, source')
+      .eq('client_id', clientId).lte('date_from', to).gte('date_to', from).order('date_from').range(a, b)),
+  ]);
+  return { stores, leads, ads: normalizeAds(ads) };
+}
+
 export async function loadReportRows(sb: SupabaseClient, clientId: string, from: string, to: string) {
   const [stores, leads, ads, media, sales, other] = await Promise.all([
     loadStores(sb, clientId),
@@ -36,21 +63,11 @@ export async function loadReportRows(sb: SupabaseClient, clientId: string, from:
     all<OtherCost>((a, b) => sb.from('wheeler_reports_other_costs').select('id, store_id, month, head, amount, created_at').eq('client_id', clientId).gte('month', monthStart(from)).lte('month', monthStart(to)).range(a, b)),
   ]);
   // numeric columns arrive as strings from PostgREST; dates may arrive as ISO timestamps
-  const n = (v: unknown) => (v == null ? null : Number(v));
   const day = (v: unknown) => String(v ?? '').slice(0, 10);
   return {
     stores,
     leads,
-    ads: ads.map((r) => ({
-      ...r,
-      date_from: day(r.date_from),
-      date_to: day(r.date_to),
-      cost: Number(r.cost),
-      impressions: Number(r.impressions),
-      clicks: Number(r.clicks),
-      search_impression_share: n(r.search_impression_share),
-      platform_leads: n(r.platform_leads),
-    })),
+    ads: normalizeAds(ads),
     media: media.map((r) => ({ ...r, month: day(r.month), amount: Number(r.amount) })),
     sales: sales.map((r) => ({
       ...r,

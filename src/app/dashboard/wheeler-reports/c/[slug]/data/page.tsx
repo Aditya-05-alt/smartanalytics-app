@@ -6,7 +6,7 @@ import { loadStores } from '@/lib/wheelerReports/data';
 import { env } from '@/lib/wheelerReports/env';
 import { addDays, monthEnd, monthName, monthStart, todayInZone } from '@/lib/wheelerReports/dates';
 import { SCOUT_AL_SLUG } from '@/lib/wheelerReports/scoutLeads';
-import { saveMonthly, syncNow, syncScoutLeads, uploadGoogleReport, uploadLeads } from './actions';
+import { saveMonthly, syncNow, syncScoutLeads, syncWarehouseClonesNow, syncWarehouseMetaNow, uploadGoogleReport, uploadLeads } from './actions';
 
 export default async function DataPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ month?: string }> }) {
   const { slug } = await params;
@@ -34,6 +34,7 @@ export default async function DataPage({ params, searchParams }: { params: Promi
   };
   const googleReady = !!client.google_ads_customer_id && env.google.configured();
   const metaReady = !!client.meta_ad_account_id && env.meta.configured();
+  const warehouseReady = env.warehouse.configured();
   const scoutReady = slug === SCOUT_AL_SLUG && env.scout.configured();
   const scoutMonthStart = monthStart(todayInZone(client.timezone));
   const scoutToday = todayInZone(client.timezone);
@@ -66,6 +67,41 @@ export default async function DataPage({ params, searchParams }: { params: Promi
                 <label className="field"><span>To (optional)</span><input type="date" name="to" /></label>
               </ActionForm>
               <p className="note">Without dates it syncs the last {env.syncLookbackDays()} days. Synced days replace uploaded or hand-entered figures for the same dates.</p>
+            </div>
+          </Card>
+
+          <Card id="warehouse-clones" title="Fetch warehouse → smart_warehouse_* tables" sub="clone Meta / Google / GA4 into our Supabase">
+            <div className="body">
+              <p className="note">
+                Warehouse: {warehouseReady
+                  ? <span className="msg-ok">WAREHOUSE_URL connected</span>
+                  : <span className="msg-warn">WAREHOUSE_URL missing on the server</span>}.
+                {' '}Writes into <code>smart_warehouse_meta</code>, <code>smart_warehouse_google</code>, and <code>smart_warehouse_ga4</code> for this dealer&apos;s mapped accounts.
+              </p>
+              <ActionForm action={syncWarehouseClonesNow.bind(null, slug)} submit="Fetch into clone tables">
+                <label className="field"><span>From</span><input type="date" name="from" defaultValue={scoutMonthStart} required /></label>
+                <label className="field"><span>To</span><input type="date" name="to" defaultValue={scoutToday} required /></label>
+                <label className="field"><span>Include</span>
+                  <span style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                    <label><input type="checkbox" name="kind_meta" defaultChecked /> Meta</label>
+                    <label><input type="checkbox" name="kind_google" defaultChecked /> Google</label>
+                    <label><input type="checkbox" name="kind_ga4" defaultChecked /> GA4</label>
+                  </span>
+                </label>
+              </ActionForm>
+              <p className="note">Meta clone = account-daily. Google = campaign-daily. GA4 = traffic sources daily. Upserts by unique keys; safe to re-run.</p>
+            </div>
+          </Card>
+
+          <Card id="warehouse-meta" title="Sync Meta from Wheeler warehouse → Media Cost" sub="writes wheeler_reports_ad_stats for this report">
+            <div className="body">
+              <p className="note">
+                Pulls Meta <strong>campaign-daily</strong> spend (IDs + names) into this report&apos;s <code>wheeler_reports_ad_stats</code> for Facebook by campaign. Falls back to account-daily if campaign stats are empty.
+              </p>
+              <ActionForm action={syncWarehouseMetaNow.bind(null, slug)} submit="Sync warehouse Meta into report">
+                <label className="field"><span>From</span><input type="date" name="from" defaultValue={scoutMonthStart} required /></label>
+                <label className="field"><span>To</span><input type="date" name="to" defaultValue={scoutToday} required /></label>
+              </ActionForm>
             </div>
           </Card>
 
