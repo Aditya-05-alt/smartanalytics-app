@@ -1,0 +1,14 @@
+-- NOTE (applied via MCP on Smart Analytics V2, 2026-11-30):
+-- Wave down inventory breakdown "Other" for All-Dealers Nov 2026.
+--
+-- Location: filled remaining 10 dealers (single-loc + path/majority).
+-- Make/Model/Type/Year/Condition:
+--   - fill_other_inventory_dims_range: same page_path reuse + custom_type sync
+--   - fill_type_from_fillers_range: smart_custom_unknown_fillers by make+model
+--   - fill_other_dims_from_hoot_live_range: exact path match to smart_hoot_inventory_live
+--   - fill_make_from_path_range: common make slug parse from page_path
+--   - path heuristics for year (20xx), condition (new/used + year), type (class-a/b/c etc.)
+--
+-- Nov MTD after cleanup (approx): Location Other = 0; other dims reduced but not nil
+-- where inventory truly lacks make/model/type.
+select 1;

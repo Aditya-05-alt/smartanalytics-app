@@ -2,17 +2,19 @@ import Link from 'next/link';
 import ActionForm from '@/components/dashboard/wheeler-reports/ActionForm';
 import { Card } from '@/components/dashboard/wheeler-reports/Table';
 import { requireAdmin } from '@/lib/wheelerReports/auth';
+import { isActiveMediaCostSlug } from '@/lib/wheelerReports/activeClients';
 import { adminClient } from '@/lib/wheelerReports/supabase/server';
 import { createClient, createUser, updateUser } from './actions';
 
 export default async function AdminPage() {
   await requireAdmin();
   const sb = adminClient();
-  const [{ data: clients }, { data: users }] = await Promise.all([
+  const [{ data: allClients }, { data: users }] = await Promise.all([
     sb.from('wheeler_reports_clients').select('id, slug, name, google_ads_customer_id, meta_ad_account_id').order('name'),
     sb.from('wheeler_reports_profiles').select('user_id, email, role, client_id').order('email'),
   ]);
-  const clientOptions = (clients ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>);
+  const clients = (allClients ?? []).filter((c) => isActiveMediaCostSlug(c.slug));
+  const clientOptions = clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>);
 
   return (
     <>

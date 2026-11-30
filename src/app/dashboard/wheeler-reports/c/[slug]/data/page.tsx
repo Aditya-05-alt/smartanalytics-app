@@ -1,6 +1,6 @@
 import ActionForm from '@/components/dashboard/wheeler-reports/ActionForm';
 import { Card } from '@/components/dashboard/wheeler-reports/Table';
-import { requireClient } from '@/lib/wheelerReports/auth';
+import { requireAdmin, requireClient } from '@/lib/wheelerReports/auth';
 import { adminClient } from '@/lib/wheelerReports/supabase/server';
 import { loadStores } from '@/lib/wheelerReports/data';
 import { env } from '@/lib/wheelerReports/env';
@@ -11,6 +11,7 @@ import { saveMonthly, syncNow, syncScoutLeads, syncWarehouseClonesNow, syncWareh
 export default async function DataPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ month?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
+  await requireAdmin();
   const { client } = await requireClient(slug);
   const sb = adminClient();
 

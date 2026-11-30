@@ -8,7 +8,7 @@ export const REPORT_OPTIONS = [
   { key: 'event-tracking', label: 'Event Tracking', href: '/dashboard/event-tracking' },
   { key: 'vdp-analysis', label: 'VDP Analysis', href: '/dashboard/vdp-analysis' },
   { key: 'vdp-change', label: 'VDP Change', href: '/dashboard/vdp-change' },
-  { key: 'wheeler-pump', label: 'Wheeler Pump', href: '/dashboard/wheeler-pump' },
+  { key: 'wheeler-pump', label: 'Pump In / Pump Out', href: '/dashboard/wheeler-pump' },
   { key: 'wheeler-reports', label: 'Media Cost', href: '/dashboard/wheeler-reports' },
   // { key: 'health', label: 'Portfolio Health', href: '/dashboard/health' },
   // { key: 'attribution', label: 'Attribution', href: '/dashboard/attribution' },

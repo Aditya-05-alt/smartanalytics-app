@@ -196,7 +196,13 @@ describe.skipIf(!dir)('buildReport (A&L real data)', () => {
     expect(r.kpis.leads).toBe(284);
     expect(r.kpis.google_leads).toBe(97);
     expect(r.googleByStore.find((x) => x.store === 'Jackson, TN')?.spend).toBeCloseTo(1960.48, 1);
-    expect(r.googleByGroup.find((x) => x.group === 'Search | Brand')?.leads).toBe(30);
+    expect(r.googleByLocation.find((x) => x.location === 'Jackson, TN')?.cost).toBeCloseTo(1960.48, 1);
+    expect(r.googleByLocation.find((x) => x.location === 'All locations')?.leads).toBe(97);
+    // Brand is split location-wise (Search | Brand | TN Jackson, …) — sum still 30.
+    expect(
+      r.googleByGroup.filter((x) => x.group === 'Search | Brand' || x.group.startsWith('Search | Brand |'))
+        .reduce((n, x) => n + x.leads, 0),
+    ).toBe(30);
     expect(r.leadsByForm.find((x) => x.form === 'Price Unlock')?.leads).toBe(121);
     // first week only: Google cost is 7/15 of the period
     const w = buildReport({ ...base, from: '2026-11-01', to: '2026-11-07', leads: imp.leads, ads: g.stats });

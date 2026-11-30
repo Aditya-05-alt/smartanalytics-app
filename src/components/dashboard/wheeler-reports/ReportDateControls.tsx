@@ -20,13 +20,12 @@ type Props = {
   locationsSelected: string[];
   locations: Location[];
   months: Range[];
-  quick: Range[];
   /** Latest selectable day (client timezone today). */
   maxDate?: string;
 };
 
 export default function ReportDateControls({
-  slug, from, to, locationsSelected, locations, months, quick, maxDate,
+  slug, from, to, locationsSelected, locations, months, maxDate,
 }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -50,12 +49,11 @@ export default function ReportDateControls({
   useEffect(() => {
     const focus = [
       ...months.map((x) => reportHref(x.from, x.to, sel.locations)),
-      ...quick.map((x) => reportHref(x.from, x.to, sel.locations)),
       reportHref(sel.from, sel.to, []),
     ];
     for (const h of focus) router.prefetch(h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, sel.from, sel.to, sel.locations, months, quick, router]);
+  }, [slug, sel.from, sel.to, sel.locations, months, router]);
 
   const sameLocs = (a: string[], b: string[]) => {
     if (a.length !== b.length) return false;
@@ -117,19 +115,6 @@ export default function ReportDateControls({
             onChange={(next) => go(sel.from, sel.to, next)}
           />
         </div>
-      </div>
-      <div className="chips" role="group" aria-label="Quick ranges">
-        {quick.map((x) => (
-          <button
-            key={x.label}
-            type="button"
-            className="chip"
-            aria-pressed={x.from === sel.from && x.to === sel.to}
-            onClick={() => go(x.from, x.to)}
-          >
-            {x.label}
-          </button>
-        ))}
       </div>
     </section>
   );

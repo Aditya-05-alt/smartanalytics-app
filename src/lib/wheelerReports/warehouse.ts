@@ -7,7 +7,6 @@ import { env } from './env';
 /** Slug → qb_client_mapping.qb_customer_name (active rows ending in #NNNN). */
 export const WAREHOUSE_QB_NAME_BY_SLUG: Record<string, string> = {
   'al-rv-sales': 'A&L RV Sales #10431',
-  'sky-river-rv': 'Sky River RV #10479',
 };
 
 let sql: ReturnType<typeof postgres> | null = null;

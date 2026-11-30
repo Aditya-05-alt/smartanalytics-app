@@ -2,7 +2,7 @@
 // Data entry for users who can see this client: uploads, monthly figures and "sync now".
 // Auth is requireClient (RLS); writes use the service-role client.
 import { revalidatePath } from 'next/cache';
-import { requireClient } from '@/lib/wheelerReports/auth';
+import { requireAdmin, requireClient } from '@/lib/wheelerReports/auth';
 import { adminClient } from '@/lib/wheelerReports/supabase/server';
 import { loadStores } from '@/lib/wheelerReports/data';
 import { parseLeadExport } from '@/lib/wheelerReports/leadImport';
@@ -18,6 +18,7 @@ export type Result = { ok: boolean; message: string } | null;
 const optDate = (v: FormDataEntryValue | null) => (isISODate(String(v || '')) ? String(v) : undefined);
 
 async function setup(slug: string) {
+  await requireAdmin();
   const { client } = await requireClient(slug);
   return { client, sb: adminClient() };
 }

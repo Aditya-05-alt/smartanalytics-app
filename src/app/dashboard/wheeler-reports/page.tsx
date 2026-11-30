@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { requireViewer } from '@/lib/wheelerReports/auth';
+import { isActiveMediaCostSlug } from '@/lib/wheelerReports/activeClients';
 import { userClient } from '@/lib/wheelerReports/supabase/server';
 import NewClientButton from '@/components/dashboard/wheeler-reports/NewClientButton';
 
@@ -11,14 +12,14 @@ export default async function WheelerReportsHome() {
   let clients: { id: string; slug: string; name: string }[] = [];
   if (isAdmin) {
     const { data } = await sb.from('wheeler_reports_clients').select('id, slug, name').order('name');
-    clients = data ?? [];
+    clients = (data ?? []).filter((c) => isActiveMediaCostSlug(c.slug));
   } else if (viewer.clientId) {
     const { data } = await sb
       .from('wheeler_reports_clients')
       .select('id, slug, name')
       .eq('id', viewer.clientId)
       .maybeSingle();
-    if (data) clients = [data];
+    if (data && isActiveMediaCostSlug(data.slug)) clients = [data];
   }
 
   return (

@@ -3,6 +3,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { adminClient } from '@/lib/wheelerReports/supabase/server';
 import { env } from '@/lib/wheelerReports/env';
+import { isActiveMediaCostSlug } from '@/lib/wheelerReports/activeClients';
 import { syncClient } from '@/lib/wheelerReports/sync';
 import { SCOUT_AL_SLUG, syncScoutLeadsForClient } from '@/lib/wheelerReports/scoutLeads';
 import type { Client, Platform } from '@/lib/wheelerReports/types';
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
 
   const results: Record<string, unknown> = {};
   for (const c of (clients ?? []) as Client[]) {
+    if (!isActiveMediaCostSlug(c.slug)) continue;
     const platforms: Platform[] = [];
     if (c.google_ads_customer_id && env.google.configured()) platforms.push('google');
     if (c.meta_ad_account_id && env.meta.configured()) platforms.push('meta');

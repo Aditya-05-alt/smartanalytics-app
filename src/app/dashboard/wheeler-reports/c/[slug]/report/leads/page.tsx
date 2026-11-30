@@ -38,7 +38,7 @@ function resolveGoogleAd(campaign: string, google: AdStat[]) {
 
 function groupForLead(campaign: string, google: AdStat[]) {
   const ad = resolveGoogleAd(campaign, google);
-  if (ad?.campaign_group) return ad.campaign_group;
+  if (ad) return googleGroupFor(ad.campaign_name, ad.channel || channelFor(ad.campaign_name));
   const raw = campaign.trim();
   if (raw.includes('|')) return googleGroupFor(raw, channelFor(raw));
   return null;

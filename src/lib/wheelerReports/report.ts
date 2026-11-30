@@ -145,9 +145,12 @@ export function buildReport(input: ReportInput) {
     }
     return null;
   };
+  /** Always derive group from campaign name so location (TN Jackson, etc.) is kept. */
+  const groupOfAd = (a: AdStat) =>
+    googleGroupFor(a.campaign_name, a.channel || channelFor(a.campaign_name));
   const groupForLead = (campaign: string) => {
     const ad = resolveGoogleAd(campaign);
-    if (ad?.campaign_group) return ad.campaign_group;
+    if (ad) return groupOfAd(ad);
     const raw = campaign.trim();
     // Fall back to Wheeler naming convention when the lead only has a campaign name.
     if (raw.includes('|')) return googleGroupFor(raw, channelFor(raw));
@@ -179,11 +182,12 @@ export function buildReport(input: ReportInput) {
   };
   for (const a of google) {
     const f = share(a);
-    for (const g of [groups[a.campaign_group] ??= newAgg(), allG]) {
+    const groupKey = groupOfAd(a);
+    for (const g of [groups[groupKey] ??= newAgg(), allG]) {
       g.campaigns.add(a.campaign_id); g.cost += a.cost * f; g.impressions += a.impressions * f; g.clicks += a.clicks * f;
     }
-    addIS(groups[a.campaign_group], a, f);
-    if (a.channel === 'Search') addIS(allG, a, f);
+    addIS(groups[groupKey], a, f);
+    if (a.channel === 'Search' || groupKey.startsWith('Search |')) addIS(allG, a, f);
   }
   for (const l of gLeads) {
     const g = groupForLead(l.campaign);
@@ -198,6 +202,54 @@ export function buildReport(input: ReportInput) {
   const googleByGroup = [
     ...Object.entries(groups).sort((a, b) => b[1].cost - a[1].cost).map(([k, g]) => groupRow(k, g)),
     groupRow('All campaigns', allG),
+  ];
+
+  // ----- Google Ads by location (store from campaign name / campaign_terms) ---
+  // Same metrics as campaign group, but split by store when Wheeler names include
+  // a location ("… | TN Jackson", "… | NC Greenville"). Shared / unmatched → SHARED_LABEL.
+  const locGroups: Record<string, Agg> = {};
+  const allLoc = newAgg();
+  const locOfAd = (a: AdStat) => (a.store_id ? nameOf(a.store_id) : SHARED_LABEL);
+  for (const a of google) {
+    const f = share(a);
+    const loc = locOfAd(a);
+    for (const g of [locGroups[loc] ??= newAgg(), allLoc]) {
+      g.campaigns.add(a.campaign_id);
+      g.cost += a.cost * f;
+      g.impressions += a.impressions * f;
+      g.clicks += a.clicks * f;
+    }
+    addIS(locGroups[loc], a, f);
+    if (a.channel === 'Search') addIS(allLoc, a, f);
+  }
+  for (const l of gLeads) {
+    const loc = gStoreOf(l);
+    (locGroups[loc] ??= newAgg()).leads++;
+    allLoc.leads++;
+  }
+  const locRow = (location: string, g: Agg) => ({
+    location,
+    campaigns: g.campaigns.size,
+    cost: g.cost,
+    impressions: Math.round(g.impressions),
+    clicks: Math.round(g.clicks),
+    cpc: div(g.cost, g.clicks),
+    ctr: div(g.clicks, g.impressions),
+    search_is: g.isElig ? g.isImpr / g.isElig : null,
+    leads: g.leads,
+    cost_per_lead: div(g.cost, g.leads),
+  });
+  const googleByLocation = [
+    ...Object.entries(locGroups)
+      .filter(([k, g]) => k !== SHARED_LABEL || g.cost > 0 || g.leads > 0)
+      .sort((a, b) => {
+        // Real stores first (by cost), shared last among detail rows.
+        if (a[0] === SHARED_LABEL) return 1;
+        if (b[0] === SHARED_LABEL) return -1;
+        return b[1].cost - a[1].cost;
+      })
+      .map(([k, g]) => locRow(k, g)),
+    locRow('All locations', allLoc),
   ];
 
   // ----- Meta (Facebook / Instagram) -----------------------------------------
@@ -384,7 +436,7 @@ export function buildReport(input: ReportInput) {
     sales: sales.length > 0,
   };
 
-  return { from, to, basis, kpis, leadsByStore, leadsByChannel, googleByStore, googleByGroup, metaByStore, metaByCampaign, otherByStore, otherByHead, leadsByForm, salesByStore, coverage };
+  return { from, to, basis, kpis, leadsByStore, leadsByChannel, googleByStore, googleByGroup, googleByLocation, metaByStore, metaByCampaign, otherByStore, otherByHead, leadsByForm, salesByStore, coverage };
 }
 
 export type Report = ReturnType<typeof buildReport>;

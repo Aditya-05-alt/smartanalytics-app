@@ -41,18 +41,6 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
     m = monthStart(addDays(m, -1));
   }
 
-  const activeMonth = monthStart(from);
-  const activeMonthEnd = monthEnd(activeMonth);
-  const mFrom = activeMonth;
-  const mTo = activeMonthEnd <= latest ? activeMonthEnd : latest;
-  const mid = addDays(mFrom, 14);
-  const quick = [
-    { label: 'Whole period', from: mFrom, to: mTo },
-    { label: `1–15`, from: mFrom, to: mid < mTo ? mid : mTo },
-    ...(mid < mTo ? [{ label: `16–${+mTo.slice(8)}`, from: addDays(mid, 1), to: mTo }] : []),
-    { label: 'Last 7 days', from: addDays(mTo, -6) < mFrom ? mFrom : addDays(mTo, -6), to: mTo },
-  ];
-
   const locationBadge =
     locationsSelected.length === 0
       ? 'All locations'
@@ -80,7 +68,6 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         locationsSelected={locationsSelected}
         locations={locations}
         months={months}
-        quick={quick}
         maxDate={latest}
       />
 

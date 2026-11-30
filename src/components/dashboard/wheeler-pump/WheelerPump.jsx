@@ -135,7 +135,7 @@ export default function WheelerPump() {
         const [roles] = await Promise.all([loadMemberships(), refreshClients()]);
         if (!cancelled) setMemberships(roles);
       } catch (error) {
-        if (!cancelled) setErr(`Couldn't load Wheeler Pump: ${error.message}`);
+        if (!cancelled) setErr(`Couldn't load Pump In / Pump Out: ${error.message}`);
       } finally {
         if (!cancelled) setBootLoading(false);
       }
@@ -268,11 +268,11 @@ export default function WheelerPump() {
     body = <Card><p className={cx('status', 'err')}>{err}</p></Card>;
   } else if (noAccess) {
     body = (
-      <Card title="No Wheeler Pump dashboards yet">
+      <Card title="No Pump In / Pump Out dashboards yet">
         <p className={cx('empty')}>
           {isWheeler
             ? 'No clients have been added yet.'
-            : "Your login doesn't have access to any Wheeler Pump client. Ask a Wheeler admin to add you."}
+            : "Your login doesn't have access to any Pump In / Pump Out client. Ask a Wheeler admin to add you."}
         </p>
       </Card>
     );

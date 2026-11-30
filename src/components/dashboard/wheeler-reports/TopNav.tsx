@@ -34,7 +34,7 @@ export default function TopNav({ viewer, client, dealers = [] }: Props) {
   const tabs: { key: Tab; href: string; label: string }[] = [
     { key: 'report', href: `${base}/report`, label: 'Report' },
     { key: 'other-costs', href: `${base}/other-costs`, label: 'Other costs' },
-    { key: 'data', href: `${base}/data`, label: 'Data & sync' },
+    ...(isAdmin ? [{ key: 'data' as const, href: `${base}/data`, label: 'Data & sync' }] : []),
   ];
 
   const switchDealer = (slug: string) => {

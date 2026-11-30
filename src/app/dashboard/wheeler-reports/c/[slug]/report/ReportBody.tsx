@@ -145,7 +145,29 @@ export default async function ReportBody({
           ]} />
         </Card>
 
-        <Card id="t-group" title="Google Ads by campaign group" sub="cost, traffic, impression share and leads — click a lead count" wide>
+        <Card id="t-google-loc" title="Google Ads by location" sub="location from campaign name (campaign_terms) — cost, traffic, IS and leads" wide>
+          <Table {...total(r.googleByLocation)} sharedLabel={SHARED_LABEL} bodyScrollRows={10} cols={[
+            { key: 'location', label: 'Location', left: true },
+            { key: 'campaigns', label: 'Campaigns', fmt: (v) => NUM(v as number) },
+            { key: 'cost', label: 'Cost', fmt: (v) => USD(v as number) },
+            { key: 'impressions', label: 'Impr.', fmt: (v) => NUM(v as number) },
+            { key: 'clicks', label: 'Clicks', fmt: (v) => NUM(v as number) },
+            { key: 'cpc', label: 'CPC', fmt: (v) => USD2(v as number) },
+            { key: 'ctr', label: 'CTR', fmt: (v) => PCT(v as number, 1) },
+            { key: 'search_is', label: 'Search IS', fmt: (v) => PCT(v as number, 1) },
+            {
+              key: 'leads', label: 'Leads', bold: true,
+              fmt: (v, row) => {
+                const s = storeFilter(row.location);
+                const all = String(row.location ?? '') === 'All locations';
+                return L(v, { ...s.filters, channel: 'google' }, s.ok || all);
+              },
+            },
+            { key: 'cost_per_lead', label: 'Cost / lead', bold: true, fmt: (v) => USD2(v as number) },
+          ]} />
+        </Card>
+
+        <Card id="t-group" title="Google Ads by campaign group" sub="group + location from campaign name (e.g. Search | RV_Dealer | TN Jackson) — click a lead count" wide>
           <Table {...total(r.googleByGroup)} bodyScrollRows={10} cols={[
             { key: 'group', label: 'Campaign group', left: true },
             { key: 'campaigns', label: 'Campaigns', fmt: (v) => NUM(v as number) },
@@ -161,20 +183,13 @@ export default async function ReportBody({
         </Card>
 
         <Card id="t-fbc" title="Facebook by campaign" sub="Meta Ads spend and leads by campaign — click any lead count" wide>
-          <Table {...total(r.metaByCampaign)} cols={[
+          <Table {...total(r.metaByCampaign)} bodyScrollRows={15} cols={[
             { key: 'campaign', label: 'Campaign', left: true },
             { key: 'type', label: 'Type', left: true },
             { key: 'spend', label: 'Spend', fmt: (v) => USD2(v as number) },
             { key: 'impressions', label: 'Impr.', fmt: (v) => NUM(v as number) },
             { key: 'clicks', label: 'Clicks', fmt: (v) => NUM(v as number) },
             { key: 'ctr', label: 'CTR', fmt: (v) => PCT(v as number, 1) },
-            {
-              key: 'platform_leads', label: 'Meta leads',
-              fmt: (v, row) => {
-                const camp = row.link_campaign == null ? undefined : String(row.link_campaign || row.campaign || '');
-                return L(v, { channel: 'facebook', ...(camp ? { campaign: camp } : {}) });
-              },
-            },
             {
               key: 'leads', label: 'Website leads', bold: true,
               fmt: (v, row) => {

@@ -1,6 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
-import { requireAdmin } from '@/lib/wheelerReports/auth';
+import { isMediaCostAdminEmail, requireAdmin } from '@/lib/wheelerReports/auth';
 import { adminClient } from '@/lib/wheelerReports/supabase/server';
 
 export type Result = { ok: boolean; message: string } | null;
@@ -60,7 +60,10 @@ export async function deleteStore(storeId: string, _p: Result, _f: FormData): Pr
 export async function createUser(_p: Result, f: FormData): Promise<Result> {
   await requireAdmin();
   const email = txt(f.get('email')).toLowerCase(), password = txt(f.get('password'));
-  const role = f.get('role') === 'admin' ? 'admin' : 'client';
+  let role: 'admin' | 'client' = f.get('role') === 'admin' ? 'admin' : 'client';
+  if (role === 'admin' && !isMediaCostAdminEmail(email)) {
+    return { ok: false, message: 'Admin (add client / sync) is limited to Avi, Shweta, and Aditya.' };
+  }
   const clientId = txt(f.get('client_id')) || null;
   if (!email || password.length < 10) return { ok: false, message: 'Enter an email and a password of at least 10 characters.' };
   if (role === 'client' && !clientId) return { ok: false, message: 'Choose the client this user belongs to.' };
@@ -77,7 +80,14 @@ export async function updateUser(userId: string, _p: Result, f: FormData): Promi
   const me = await requireAdmin();
   const role = f.get('role') === 'admin' ? 'admin' : 'client';
   if (userId === me.userId && role !== 'admin') return { ok: false, message: "You can't remove your own admin access." };
-  const { error } = await adminClient().from('wheeler_reports_profiles').update({ role, client_id: role === 'admin' ? null : txt(f.get('client_id')) || null }).eq('user_id', userId);
+  const sb = adminClient();
+  if (role === 'admin') {
+    const { data: target } = await sb.from('wheeler_reports_profiles').select('email').eq('user_id', userId).maybeSingle();
+    if (!isMediaCostAdminEmail(target?.email)) {
+      return { ok: false, message: 'Admin (add client / sync) is limited to Avi, Shweta, and Aditya.' };
+    }
+  }
+  const { error } = await sb.from('wheeler_reports_profiles').update({ role, client_id: role === 'admin' ? null : txt(f.get('client_id')) || null }).eq('user_id', userId);
   if (error) return { ok: false, message: error.message };
   revalidatePath('/dashboard/wheeler-reports/admin');
   return { ok: true, message: 'Saved.' };

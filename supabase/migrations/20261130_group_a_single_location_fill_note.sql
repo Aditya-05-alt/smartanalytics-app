@@ -1,0 +1,32 @@
+-- NOTE (applied via MCP on Smart Analytics V2, 2026-11-30):
+-- Group A All-Dealers dealers with exactly ONE smart_dealer_locations row
+-- had blank/Other/Unknown inv_location on VDP rows in smart_final_data.
+--
+-- Function: public.fill_single_dealer_location_other(text)
+-- Fills VDP rows (vdp_conditions=true) where inv_location is blank/Other/Unknown
+-- with that dealer's single configured location_name.
+--
+-- Clients filled (20):
+-- 6478055275 Flip My Cycle → Yadkin Rd Fayetteville, NC
+-- 3787010900 BP Tyler → Tyler, TX
+-- 5100919895 BP Longview → Longview, TX
+-- 8155900509 Souheganvalley Motorsports → Milford, NH
+-- 4748993588 RV Dynasty → Bunker Hill, IN
+-- 1037529590 Scranton Powersports → Vernon, CT
+-- 3292237794 Navigant HD - Lucky Penny Cycle → Bedford, TX
+-- 6460838510 Midway RV Center → Grand Rapids, MI
+-- 3403433847 Tallahassee Harley-Davidson → TALLAHASSEE, FL
+-- 4510529843 Navigant HD - Texoma Harley Davidson → Texoma Harley Davidson
+-- 3166555059 Link CDJR Rice Lake → Link CDJR
+-- 7928680699 Hobbytime Boliver → Bolivar, MO
+-- 3592267600 Campnorth RV → Schoolcraft, MI
+-- 8182570850 Camp-A-Rama-1 → Benton, KY
+-- 4174607404 Kokomo Honda → 3813 S Lafountain St, Kokomo, IN
+-- 1421445735 Destination Cycle → Kerrville, TX
+-- 4174607403 Kokomo Toyota → 3815 South Lafountain St Kokomo, IN
+-- 9771759813 Kendallville Powersports → Kendallville, IN
+-- 3264886766 Epic Cottonwood → Cottonwood, AZ
+-- 2072369251 Johnson Bros Lincoln → Johnson Bros Lincoln
+--
+-- Result: Nov 29 Group A Other location VDP views → 0.
+select 1;
