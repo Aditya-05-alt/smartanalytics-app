@@ -7,6 +7,7 @@ import {
 } from '@/lib/api/chunkedRpc';
 import { mergeAnalyticsExtra, parsePropertyId } from '@/lib/api/analyticsScope';
 import { canUseGa4Summary } from '@/lib/api/ga4SummaryPilot';
+import { forbiddenIfGa4ClientBlocked } from '@/lib/access/assertDealerEmailGate';
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -17,6 +18,9 @@ export async function GET(request) {
   if (!clientId || !from || !to) {
     return NextResponse.json({ error: 'Missing clientId, from, or to' }, { status: 400 });
   }
+
+  const blocked = await forbiddenIfGa4ClientBlocked(clientId);
+  if (blocked) return blocked;
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;

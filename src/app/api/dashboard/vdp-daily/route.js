@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { fetchVdpKpiFiltered } from '@/lib/api/vdpKpiFetch';
 import { parseInvRpcFromSearchParams } from '@/lib/vdp/vdpFilterParams';
 import { parsePropertyId } from '@/lib/api/analyticsScope';
+import { forbiddenIfGa4ClientBlocked } from '@/lib/access/assertDealerEmailGate';
 
 export const maxDuration = 120;
 
@@ -17,6 +18,9 @@ export async function GET(request) {
   if (!clientId || !from || !to) {
     return NextResponse.json({ error: 'Missing clientId, from, or to' }, { status: 400 });
   }
+
+  const blocked = await forbiddenIfGa4ClientBlocked(clientId);
+  if (blocked) return blocked;
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;

@@ -21,6 +21,7 @@ import {
 } from '@/lib/dashboard/dashboardPrefs';
 import { ALL_DEALER_CLIENT, isAllDealerClient } from '@/lib/dashboard/allDealers';
 import { DEFAULT_ACCESS } from '@/lib/access/permissions';
+import { filterDealersForEmail } from '@/lib/access/dealerEmailGate';
 import {
   DEALER_CATEGORY_OPTIONS,
   normalizeDealerCategory,
@@ -95,6 +96,7 @@ export function ClientProvider({ children }) {
   const [dealerCategoryFilter, setDealerCategoryFilterState] = useState('');
   const [client, setClient] = useState(ALL_DEALER_CLIENT);
   const [access, setAccess] = useState(null);
+  const [userEmail, setUserEmail] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [categoryFilterReady, setCategoryFilterReady] = useState(false);
@@ -115,6 +117,7 @@ export function ClientProvider({ children }) {
 
     async function loadDealers() {
       let resolvedAccess = DEFAULT_ACCESS;
+      let resolvedEmail = '';
       try {
         const accessResponse = await fetch('/api/auth/access', {
           credentials: 'same-origin',
@@ -123,10 +126,16 @@ export function ClientProvider({ children }) {
         if (accessResponse.ok && accessJson?.access) {
           resolvedAccess = accessJson.access;
         }
+        if (accessResponse.ok && accessJson?.user?.email) {
+          resolvedEmail = String(accessJson.user.email).trim().toLowerCase();
+        }
       } catch {
         // Preserve legacy full access if the access endpoint is unavailable.
       }
-      if (!cancelled) setAccess(resolvedAccess);
+      if (!cancelled) {
+        setAccess(resolvedAccess);
+        setUserEmail(resolvedEmail);
+      }
 
       const supabase = createClient();
       if (!supabase) {
@@ -166,9 +175,12 @@ export function ClientProvider({ children }) {
         return;
       }
 
-      const list = (data || [])
-        .filter((r) => r && r.customer_name)
-        .map(normalizeRow);
+      const list = filterDealersForEmail(
+        (data || [])
+          .filter((r) => r && r.customer_name)
+          .map(normalizeRow),
+        resolvedEmail
+      );
 
       setAllDealers(list);
       setLoading(false);
@@ -257,6 +269,7 @@ export function ClientProvider({ children }) {
       loading,
       error,
       access,
+      userEmail,
       accessLoading: access == null,
       canUseAllDealers,
       isAllDealer,
@@ -273,6 +286,7 @@ export function ClientProvider({ children }) {
       loading,
       error,
       access,
+      userEmail,
       canUseAllDealers,
       isAllDealer,
     ]

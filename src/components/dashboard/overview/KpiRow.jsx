@@ -3,8 +3,12 @@
 import { useMemo, useState } from 'react';
 import KpiCard from '../KpiCard';
 import Delta from '../Delta';
+import { useClient } from '../ClientContext';
 import { useOverview } from './OverviewDataContext';
 import { pctChange } from '@/lib/overview/comparePeriod';
+
+/** Explore CSV month import only — no true day-level GA4 series. */
+const CSV_IMPORT_NO_DAILY_CLIENT_IDS = new Set(['3625691103']); // Southwest Ford
 
 const TAB_LABELS = {
   all:   'All Pages',
@@ -100,6 +104,7 @@ function buildPairedSeries(dateList, series, compareDateList, compareSeries) {
 const DENSE_CHART_DAY_THRESHOLD = 16;
 
 export default function KpiRow() {
+  const { client } = useClient();
   const {
     tab,
     totals,
@@ -130,6 +135,9 @@ export default function KpiRow() {
   const viewsLabel = `${TAB_LABELS[tab] || 'Page'} Views`;
   const kpiLoading = loading || (tab === 'vdp' && vdpFiltersLoading);
   const kpiCompareLoading = compareLoading || (tab === 'vdp' && vdpFiltersLoading);
+  const hideDailyChart =
+    tab === 'vdp' &&
+    CSV_IMPORT_NO_DAILY_CLIENT_IDS.has(String(client?.ga4CustomerId || ''));
 
   return (
     <KpiRowChart
@@ -148,6 +156,8 @@ export default function KpiRow() {
       comparePeriodLabel={comparePeriodLabel}
       mom={mom}
       yoy={yoy}
+      hideDailyChart={hideDailyChart}
+      dealerName={client?.name || 'Southwest Ford'}
     />
   );
 }
@@ -168,6 +178,8 @@ function KpiRowChart({
   comparePeriodLabel,
   mom,
   yoy,
+  hideDailyChart = false,
+  dealerName = '',
 }) {
   const [chartMode, setChartMode] = useState('bar');
   const totalDelta = pctChange(views, compareViews);
@@ -242,225 +254,233 @@ function KpiRowChart({
           <div className="kpi-inline-head-left">
             <div className="kpi-inline-title">{viewsLabel} by Date</div>
           </div>
-          <div className="kpi-inline-head-right">
-            {compareEnabled && (
-              <div className="kpi-chart-legend">
-                <span className="kpi-chart-legend-item">
-                  <span className="kpi-chart-legend-dot" style={{ background: COLOR_CUR }} />
-                  {currentPeriodLabel}
-                </span>
-                <span className="kpi-chart-legend-item">
-                  <span className="kpi-chart-legend-dot" style={{ background: COLOR_CMP }} />
-                  {comparePeriodLabel}
-                </span>
+          {!hideDailyChart && (
+            <div className="kpi-inline-head-right">
+              {compareEnabled && (
+                <div className="kpi-chart-legend">
+                  <span className="kpi-chart-legend-item">
+                    <span className="kpi-chart-legend-dot" style={{ background: COLOR_CUR }} />
+                    {currentPeriodLabel}
+                  </span>
+                  <span className="kpi-chart-legend-item">
+                    <span className="kpi-chart-legend-dot" style={{ background: COLOR_CMP }} />
+                    {comparePeriodLabel}
+                  </span>
+                </div>
+              )}
+              <div className="chart-mode" role="group" aria-label="Chart type">
+                <button
+                  type="button"
+                  className={`cm-btn ${chartMode === 'bar' ? 'active' : ''}`}
+                  onClick={() => setChartMode('bar')}
+                  aria-pressed={chartMode === 'bar'}
+                >
+                  Bar
+                </button>
+                <button
+                  type="button"
+                  className={`cm-btn ${chartMode === 'line' ? 'active' : ''}`}
+                  onClick={() => setChartMode('line')}
+                  aria-pressed={chartMode === 'line'}
+                >
+                  Line
+                </button>
               </div>
-            )}
-            <div className="chart-mode" role="group" aria-label="Chart type">
-              <button
-                type="button"
-                className={`cm-btn ${chartMode === 'bar' ? 'active' : ''}`}
-                onClick={() => setChartMode('bar')}
-                aria-pressed={chartMode === 'bar'}
-              >
-                Bar
-              </button>
-              <button
-                type="button"
-                className={`cm-btn ${chartMode === 'line' ? 'active' : ''}`}
-                onClick={() => setChartMode('line')}
-                aria-pressed={chartMode === 'line'}
-              >
-                Line
-              </button>
+            </div>
+          )}
+        </div>
+
+        {hideDailyChart ? (
+          <div className="kpi-csv-import-note" role="status">
+            <strong>{dealerName}</strong> — CSV import. No daily data available.
+          </div>
+        ) : (
+          <div className="kpi-big-chart">
+            <div className="kpi-big-y">
+              {yTicks.map((tick, i) => (
+                <div key={`y-${i}-${tick}`} className="kpi-big-y-row">
+                  <span>{compact(tick)}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className={`kpi-inline-plot ${isDenseChart ? 'kpi-inline-plot--dense' : ''}`}>
+              {chartMode === 'bar' ? (
+                <div
+                  className={[
+                    'kpi-inline-bar-wrap',
+                    isDenseChart ? 'kpi-inline-bar-wrap--dense' : '',
+                    isSingleDay ? 'kpi-inline-bar-wrap--single' : '',
+                    compareEnabled ? 'kpi-inline-bar-wrap--paired' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                >
+                  <div
+                    className={[
+                      'kpi-inline-bars',
+                      isDenseChart ? 'kpi-inline-bars--dense' : '',
+                      isSingleDay ? 'kpi-inline-bars--single' : '',
+                      compareEnabled ? 'kpi-inline-bars--paired' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {compareEnabled
+                      ? pairedSeries.map((item, index) => {
+                          const hCur = Math.max(2, Math.round((item.curValue / max) * 200));
+                          const hCmp = Math.max(2, Math.round((item.cmpValue / max) * 200));
+                          return (
+                            <div key={`pair-${item.curDate || index}`} className="kpi-inline-col kpi-inline-col--paired">
+                              <div className="kpi-compare-bar-pair">
+                                <div
+                                  className="kpi-inline-bar kpi-inline-bar--cur"
+                                  style={{ height: hCur, background: COLOR_CUR }}
+                                  title={`${currentPeriodLabel}: ${fmt(item.curValue)}`}
+                                >
+                                  <div className="kpi-inline-tip">{fmt(item.curValue)}</div>
+                                </div>
+                                <div
+                                  className="kpi-inline-bar kpi-inline-bar--cmp"
+                                  style={{ height: hCmp, background: COLOR_CMP }}
+                                  title={`${comparePeriodLabel}: ${fmt(item.cmpValue)}`}
+                                >
+                                  <div className="kpi-inline-tip">{fmt(item.cmpValue)}</div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
+                      : displaySeries.map((item, index) => {
+                          const h = Math.max(2, Math.round((item.value / max) * 200));
+                          return (
+                            <div key={`${item.date || index}`} className="kpi-inline-col">
+                              <div
+                                className="kpi-inline-bar"
+                                style={{ height: h, background: BAR_COLORS[index % BAR_COLORS.length] }}
+                              >
+                                <div className="kpi-inline-tip">{fmt(item.value)}</div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                  </div>
+                  <div
+                    className={[
+                      'kpi-inline-bar-dates',
+                      isDenseChart ? 'kpi-inline-bar-dates--dense' : '',
+                      isSingleDay ? 'kpi-inline-bar-dates--single' : '',
+                      compareEnabled ? 'kpi-inline-bar-dates--paired' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {(compareEnabled ? pairedSeries : displaySeries).map((item, index) => (
+                      <div
+                        key={`date-${index}`}
+                        className="kpi-inline-date"
+                        title={
+                          compareEnabled
+                            ? `${dayLabel(item.curDate)} vs ${dayLabel(item.cmpDate)}`
+                            : dayLabel(item.date)
+                        }
+                      >
+                        {compareEnabled
+                          ? item.label
+                          : (isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="kpi-inline-line">
+                  <svg
+                    width="100%"
+                    height="220"
+                    viewBox="0 0 1000 220"
+                    preserveAspectRatio="none"
+                    aria-label={`${viewsLabel} line chart`}
+                  >
+                    {compareEnabled ? (
+                      <>
+                        <polyline
+                          fill="none"
+                          stroke={COLOR_CMP}
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeDasharray="6 4"
+                          points={cmpLinePoints}
+                        />
+                        <polyline
+                          fill="none"
+                          stroke={COLOR_CUR}
+                          strokeWidth="3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={curLinePoints}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <defs>
+                          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={COLOR_CUR} stopOpacity="0.35" />
+                            <stop offset="100%" stopColor={COLOR_CUR} stopOpacity="0.05" />
+                          </linearGradient>
+                        </defs>
+                        <path
+                          d={`M0,220 L${singleLinePoints.split(' ').join(' L')} L1000,220 Z`}
+                          fill={`url(#${gradientId})`}
+                        />
+                        <polyline
+                          fill="none"
+                          stroke={COLOR_CUR}
+                          strokeWidth="3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={singleLinePoints}
+                        />
+                      </>
+                    )}
+                  </svg>
+                  <div
+                    className={[
+                      'kpi-inline-line-dates',
+                      isDenseChart ? 'kpi-inline-line-dates--dense' : '',
+                      isSingleDay ? 'kpi-inline-line-dates--single' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    style={
+                      isSingleDay
+                        ? undefined
+                        : {
+                            gridTemplateColumns: `repeat(${Math.max(chartSeries.length, 1)}, minmax(0, 1fr))`,
+                          }
+                    }
+                  >
+                    {(compareEnabled ? pairedSeries : displaySeries).map((item, index) => (
+                      <div
+                        key={`line-${index}`}
+                        className="kpi-inline-date"
+                        title={
+                          compareEnabled
+                            ? `${dayLabel(item.curDate)} vs ${dayLabel(item.cmpDate)}`
+                            : dayLabel(item.date)
+                        }
+                      >
+                        {compareEnabled
+                          ? item.label
+                          : (isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
-        </div>
-
-        <div className="kpi-big-chart">
-          <div className="kpi-big-y">
-            {yTicks.map((tick, i) => (
-              <div key={`y-${i}-${tick}`} className="kpi-big-y-row">
-                <span>{compact(tick)}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className={`kpi-inline-plot ${isDenseChart ? 'kpi-inline-plot--dense' : ''}`}>
-            {chartMode === 'bar' ? (
-              <div
-                className={[
-                  'kpi-inline-bar-wrap',
-                  isDenseChart ? 'kpi-inline-bar-wrap--dense' : '',
-                  isSingleDay ? 'kpi-inline-bar-wrap--single' : '',
-                  compareEnabled ? 'kpi-inline-bar-wrap--paired' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                <div
-                  className={[
-                    'kpi-inline-bars',
-                    isDenseChart ? 'kpi-inline-bars--dense' : '',
-                    isSingleDay ? 'kpi-inline-bars--single' : '',
-                    compareEnabled ? 'kpi-inline-bars--paired' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                >
-                  {compareEnabled
-                    ? pairedSeries.map((item, index) => {
-                        const hCur = Math.max(2, Math.round((item.curValue / max) * 200));
-                        const hCmp = Math.max(2, Math.round((item.cmpValue / max) * 200));
-                        return (
-                          <div key={`pair-${item.curDate || index}`} className="kpi-inline-col kpi-inline-col--paired">
-                            <div className="kpi-compare-bar-pair">
-                              <div
-                                className="kpi-inline-bar kpi-inline-bar--cur"
-                                style={{ height: hCur, background: COLOR_CUR }}
-                                title={`${currentPeriodLabel}: ${fmt(item.curValue)}`}
-                              >
-                                <div className="kpi-inline-tip">{fmt(item.curValue)}</div>
-                              </div>
-                              <div
-                                className="kpi-inline-bar kpi-inline-bar--cmp"
-                                style={{ height: hCmp, background: COLOR_CMP }}
-                                title={`${comparePeriodLabel}: ${fmt(item.cmpValue)}`}
-                              >
-                                <div className="kpi-inline-tip">{fmt(item.cmpValue)}</div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })
-                    : displaySeries.map((item, index) => {
-                        const h = Math.max(2, Math.round((item.value / max) * 200));
-                        return (
-                          <div key={`${item.date || index}`} className="kpi-inline-col">
-                            <div
-                              className="kpi-inline-bar"
-                              style={{ height: h, background: BAR_COLORS[index % BAR_COLORS.length] }}
-                            >
-                              <div className="kpi-inline-tip">{fmt(item.value)}</div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                </div>
-                <div
-                  className={[
-                    'kpi-inline-bar-dates',
-                    isDenseChart ? 'kpi-inline-bar-dates--dense' : '',
-                    isSingleDay ? 'kpi-inline-bar-dates--single' : '',
-                    compareEnabled ? 'kpi-inline-bar-dates--paired' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                >
-                  {(compareEnabled ? pairedSeries : displaySeries).map((item, index) => (
-                    <div
-                      key={`date-${index}`}
-                      className="kpi-inline-date"
-                      title={
-                        compareEnabled
-                          ? `${dayLabel(item.curDate)} vs ${dayLabel(item.cmpDate)}`
-                          : dayLabel(item.date)
-                      }
-                    >
-                      {compareEnabled
-                        ? item.label
-                        : (isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date))}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="kpi-inline-line">
-                <svg
-                  width="100%"
-                  height="220"
-                  viewBox="0 0 1000 220"
-                  preserveAspectRatio="none"
-                  aria-label={`${viewsLabel} line chart`}
-                >
-                  {compareEnabled ? (
-                    <>
-                      <polyline
-                        fill="none"
-                        stroke={COLOR_CMP}
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeDasharray="6 4"
-                        points={cmpLinePoints}
-                      />
-                      <polyline
-                        fill="none"
-                        stroke={COLOR_CUR}
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        points={curLinePoints}
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <defs>
-                        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor={COLOR_CUR} stopOpacity="0.35" />
-                          <stop offset="100%" stopColor={COLOR_CUR} stopOpacity="0.05" />
-                        </linearGradient>
-                      </defs>
-                      <path
-                        d={`M0,220 L${singleLinePoints.split(' ').join(' L')} L1000,220 Z`}
-                        fill={`url(#${gradientId})`}
-                      />
-                      <polyline
-                        fill="none"
-                        stroke={COLOR_CUR}
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        points={singleLinePoints}
-                      />
-                    </>
-                  )}
-                </svg>
-                <div
-                  className={[
-                    'kpi-inline-line-dates',
-                    isDenseChart ? 'kpi-inline-line-dates--dense' : '',
-                    isSingleDay ? 'kpi-inline-line-dates--single' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  style={
-                    isSingleDay
-                      ? undefined
-                      : {
-                          gridTemplateColumns: `repeat(${Math.max(chartSeries.length, 1)}, minmax(0, 1fr))`,
-                        }
-                  }
-                >
-                  {(compareEnabled ? pairedSeries : displaySeries).map((item, index) => (
-                    <div
-                      key={`line-${index}`}
-                      className="kpi-inline-date"
-                      title={
-                        compareEnabled
-                          ? `${dayLabel(item.curDate)} vs ${dayLabel(item.cmpDate)}`
-                          : dayLabel(item.date)
-                      }
-                    >
-                      {compareEnabled
-                        ? item.label
-                        : (isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date))}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

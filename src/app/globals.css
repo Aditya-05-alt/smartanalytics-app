@@ -5338,6 +5338,20 @@ button.adc-dealer-link {
   padding: .75rem .85rem .55rem;
   overflow: visible;
 }
+.kpi-csv-import-note {
+  margin: .35rem 0 .15rem;
+  padding: .85rem 1rem;
+  border-radius: 8px;
+  border: 1px dashed var(--bd);
+  background: var(--s1, rgba(255, 255, 255, 0.03));
+  color: var(--t2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.kpi-csv-import-note strong {
+  color: var(--t1);
+  font-weight: 650;
+}
 .kpi-inline-head {
   display: flex;
   align-items: center;
