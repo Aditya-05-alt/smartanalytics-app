@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import Papa from 'papaparse';
-import { buildReport } from '@/lib/wheelerReports/report';
+import { buildReport, uniqueLeadsByPerson } from '@/lib/wheelerReports/report';
 import { parseLeadExport } from '@/lib/wheelerReports/leadImport';
 import { parseGoogleReport, readSheet } from '@/lib/wheelerReports/googleReportImport';
 import type { AdStat, Lead, OtherCost } from '@/lib/wheelerReports/types';
@@ -16,7 +16,50 @@ const ad = (p: Partial<AdStat>): AdStat => ({
 });
 const lead = (p: Partial<Lead>): Lead => ({ external_id: Math.random().toString(36), store_id: 's1', lead_date: '2026-11-03', source: 'google', medium: 'cpc', campaign: '1', lead_type: 'unlock_price', form: 'Price Unlock', ...p });
 
+describe('uniqueLeadsByPerson', () => {
+  it('keeps one lead per person_hash (earliest date)', () => {
+    const rows = [
+      lead({ external_id: 'b', person_hash: 'p1', lead_date: '2026-11-05', form: 'Payment Calculator' }),
+      lead({ external_id: 'a', person_hash: 'p1', lead_date: '2026-11-03', form: 'Price Unlock' }),
+      lead({ external_id: 'c', person_hash: 'p2', lead_date: '2026-11-04', form: 'Contact Form' }),
+    ];
+    const u = uniqueLeadsByPerson(rows);
+    expect(u).toHaveLength(2);
+    expect(u.find((x) => x.person_hash === 'p1')).toMatchObject({ external_id: 'a', form: 'Price Unlock' });
+  });
+});
+
 describe('buildReport (synthetic)', () => {
+  it('counts unique people not duplicate form fills', () => {
+    const r = buildReport({
+      ...base,
+      from: '2026-11-01',
+      to: '2026-11-30',
+      leads: [
+        lead({ external_id: '1', person_hash: 'same', form: 'Price Unlock', lead_date: '2026-11-02' }),
+        lead({ external_id: '2', person_hash: 'same', form: 'Payment Calculator', lead_date: '2026-11-10' }),
+        lead({ external_id: '3', person_hash: 'other', form: 'Contact Form', lead_date: '2026-11-05' }),
+      ],
+    });
+    expect(r.kpis.leads).toBe(2);
+    expect(r.leadsByForm.find((x) => x.form === 'All forms')?.leads).toBe(2);
+    expect(r.leadsByForm.find((x) => x.form === 'Price Unlock')?.leads).toBe(1);
+    expect(r.leadsByForm.find((x) => x.form === 'Payment Calculator')).toBeUndefined();
+  });
+  it('can count all form fills when uniquePeople is false', () => {
+    const r = buildReport({
+      ...base,
+      from: '2026-11-01',
+      to: '2026-11-30',
+      uniquePeople: false,
+      leads: [
+        lead({ external_id: '1', person_hash: 'same', form: 'Price Unlock', lead_date: '2026-11-02' }),
+        lead({ external_id: '2', person_hash: 'same', form: 'Payment Calculator', lead_date: '2026-11-10' }),
+      ],
+    });
+    expect(r.kpis.leads).toBe(2);
+    expect(r.leadsByForm.find((x) => x.form === 'Payment Calculator')?.leads).toBe(1);
+  });
   it('spreads a period over its days and adds other costs', () => {
     const r = buildReport({ ...base, from: '2026-11-01', to: '2026-11-05', ads: [ad({})], leads: [lead({}), lead({ source: '(direct)', medium: '(none)' })],
       other: [{ store_id: 's1', month: '2026-11-01', head: 'Billboard', amount: 300 }] });

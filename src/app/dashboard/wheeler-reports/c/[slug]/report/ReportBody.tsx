@@ -29,6 +29,7 @@ export default async function ReportBody({
   from,
   to,
   locations = [],
+  uniquePeople = true,
 }: {
   clientId: string;
   slug: string;
@@ -36,20 +37,28 @@ export default async function ReportBody({
   to: string;
   /** Selected store names; empty = all locations. */
   locations?: string[];
+  /** Unique people (default) vs every form fill. */
+  uniquePeople?: boolean;
 }) {
   const sb = await userClient();
   const raw = await loadReportRows(sb, clientId, from, to);
   const rows = filterRowsByLocation(raw, locations);
-  const r = buildReport({ ...rows, from, to });
+  const r = buildReport({ ...rows, from, to, uniquePeople });
   const k = r.kpis;
   const adsMonths = r.basis.filter((b) => b.kind === 'ads').map((b) => monthName(b.month).split(' ')[0]);
   const mediaMonths = r.basis.filter((b) => b.kind === 'media').map((b) => monthName(b.month).split(' ')[0]);
   const total = <T,>(list: T[]) => ({ rows: list.slice(0, -1), total: list[list.length - 1] });
   const locStore = locations.length === 1 ? locations[0] : undefined;
   const withLoc = (filters: LeadsHrefFilters): LeadsHrefFilters =>
-    locStore && !filters.store ? { ...filters, store: locStore } : filters;
+    locStore && !filters.store ? { ...filters, store: locStore, unique: uniquePeople } : { ...filters, unique: uniquePeople };
   const L = (count: unknown, filters: LeadsHrefFilters = {}, enabled = true) =>
     link(slug, from, to, count, withLoc(filters), enabled);
+  const leadsSub = uniquePeople
+    ? 'unique website leads (one per person) — click a lead count'
+    : 'all website form fills — click a lead count';
+  const storeLeadsSub = uniquePeople
+    ? 'unique website leads by source — click any lead count'
+    : 'all form fills by source — click any lead count';
 
   return (
     <>
@@ -101,7 +110,7 @@ export default async function ReportBody({
           ]} />
         </Card> */}
 
-        <Card id="t-leads" title="1. Leads by store" sub="full source break-up, website leads — click any lead count" wide>
+        <Card id="t-leads" title="1. Leads by store" sub={storeLeadsSub} wide>
           <Table {...total(r.leadsByStore)} cols={[
             { key: 'store', label: 'Store', left: true },
             { key: 'total_spend', label: 'Total spend', fmt: (v) => USD2(v as number) },
@@ -240,7 +249,7 @@ export default async function ReportBody({
           ]} />
         </Card>
 
-        <Card id="t-form" title="4. Leads by form" sub="website form fills — click a lead count">
+        <Card id="t-form" title="4. Leads by form" sub={leadsSub}>
           <Table {...total(r.leadsByForm)} cols={[
             { key: 'form', label: 'Form', left: true },
             { key: 'leads', label: 'Leads', bold: true, fmt: (v, row) => L(v, { channel: 'all', form: String(row.form ?? '') }) },

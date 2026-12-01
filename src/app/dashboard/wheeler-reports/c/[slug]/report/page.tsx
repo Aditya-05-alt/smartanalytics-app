@@ -7,7 +7,7 @@ import { addDays, isISODate, monthEnd, monthName, monthStart, rangeLabel, todayI
 import { userClient } from '@/lib/wheelerReports/supabase/server';
 import ReportBody, { ReportBodyFallback } from './ReportBody';
 
-type SP = Promise<{ from?: string; to?: string; location?: string }>;
+type SP = Promise<{ from?: string; to?: string; location?: string; unique?: string }>;
 
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: SP }) {
   const { slug } = await params;
@@ -26,6 +26,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   if (from > to) [from, to] = [to, from];
 
   const locationsSelected = parseLocationParam(sp.location, locations.map((l) => l.name));
+  // Default Unique (matches Scout). unique=0 shows every form fill.
+  const uniquePeople = sp.unique !== '0';
 
   const months: { label: string; from: string; to: string }[] = [];
   let m = monthStart(latest);
@@ -58,6 +60,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <div className="wr-head-badges">
           <span className="badge">{rangeLabel(from, to)}</span>
           <span className="badge">{locationBadge}</span>
+          <span className="badge">{uniquePeople ? 'Unique leads' : 'All form fills'}</span>
         </div>
       </header>
 
@@ -69,10 +72,11 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         locations={locations}
         months={months}
         maxDate={latest}
+        uniquePeople={uniquePeople}
       />
 
-      <Suspense key={`${from}_${to}_${locationsSelected.join('|') || 'all'}`} fallback={<ReportBodyFallback />}>
-        <ReportBody clientId={client.id} slug={slug} from={from} to={to} locations={locationsSelected} />
+      <Suspense key={`${from}_${to}_${locationsSelected.join('|') || 'all'}_${uniquePeople ? 'u' : 'a'}`} fallback={<ReportBodyFallback />}>
+        <ReportBody clientId={client.id} slug={slug} from={from} to={to} locations={locationsSelected} uniquePeople={uniquePeople} />
       </Suspense>
     </main>
   );

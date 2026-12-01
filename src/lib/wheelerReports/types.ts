@@ -29,6 +29,8 @@ export type Lead = {
   form: string;
   /** Display name from Scout export; email/phone are never stored. */
   contact_name?: string;
+  /** Stable person key from Scout email/phone hash (or id). Used to count unique leads. */
+  person_hash?: string | null;
 };
 
 export type Platform = 'google' | 'meta';

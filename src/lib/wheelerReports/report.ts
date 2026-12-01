@@ -20,6 +20,8 @@ export type ReportInput = {
   other: OtherCost[];
   from: string;
   to: string;
+  /** When true (default), count one lead per person_hash. When false, count every form fill. */
+  uniquePeople?: boolean;
 };
 
 export const ALL = 'All stores';
@@ -28,12 +30,36 @@ export const UNASSIGNED = 'Unassigned store';
 const div = (a: number, b: number) => (b ? a / b : null);
 const sum = <T>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + f(r), 0);
 
+/**
+ * Scout / Media Cost lead counts are unique people, not every form fill.
+ * Keep the earliest row per person_hash (fallback: external_id).
+ */
+export function uniqueLeadsByPerson<T extends Pick<Lead, 'external_id' | 'lead_date'> & { person_hash?: string | null }>(
+  leads: T[],
+): T[] {
+  const best = new Map<string, T>();
+  for (const l of leads) {
+    const key = String(l.person_hash || '').trim() || l.external_id;
+    const prev = best.get(key);
+    if (
+      !prev ||
+      l.lead_date < prev.lead_date ||
+      (l.lead_date === prev.lead_date && l.external_id < prev.external_id)
+    ) {
+      best.set(key, l);
+    }
+  }
+  return [...best.values()];
+}
+
 export function buildReport(input: ReportInput) {
   const { from, to } = input;
+  const uniquePeople = input.uniquePeople !== false;
   const stores = [...input.stores].sort((a, b) => a.sort - b.sort);
   const nameOf = (id: string | null) => (id ? stores.find((s) => s.id === id)?.name ?? UNASSIGNED : UNASSIGNED);
 
-  const leads = input.leads.filter((l) => l.lead_date >= from && l.lead_date <= to);
+  const inRange = input.leads.filter((l) => l.lead_date >= from && l.lead_date <= to);
+  const leads = uniquePeople ? uniqueLeadsByPerson(inRange) : inRange;
   const ads = input.ads.filter((a) => overlapDays(a.date_from, a.date_to, from, to) > 0);
   const share = (a: AdStat) => prorate(a.date_from, a.date_to, from, to);
   const google = ads.filter((a) => a.platform === 'google');
@@ -409,8 +435,8 @@ export function buildReport(input: ReportInput) {
   });
 
   // ----- Headline figures ------------------------------------------------------
-  // Total Leads = every website lead in range (Scout form submissions), including
-  // RV Trader. The by-store source matrix still hides RV Trader (column stays 0).
+  // Total Leads = unique people in range (Scout), including RV Trader.
+  // The by-store source matrix still hides RV Trader (column stays 0).
   const gSpend = sum(google, (a) => a.cost * share(a));
   const mSpend = sum(meta, (a) => a.cost * share(a));
   const units = sum(sales, salesShare);

@@ -4,6 +4,7 @@ import { loadLeadsPageRows } from '@/lib/wheelerReports/data';
 import { channelFor, googleGroupFor, SHARED_LABEL } from '@/lib/wheelerReports/campaigns';
 import { formGroup, isGoogleAds, isMeta, sourceBucket, type SourceKey, SOURCE_COLUMNS } from '@/lib/wheelerReports/leadSources';
 import { isISODate, monthEnd, monthStart, rangeLabel, todayInZone } from '@/lib/wheelerReports/dates';
+import { uniqueLeadsByPerson } from '@/lib/wheelerReports/report';
 import { userClient } from '@/lib/wheelerReports/supabase/server';
 import type { AdStat, Lead } from '@/lib/wheelerReports/types';
 
@@ -15,6 +16,7 @@ type SP = Promise<{
   source?: string;
   campaign?: string;
   group?: string;
+  unique?: string;
 }>;
 
 const CHANNELS = {
@@ -74,10 +76,16 @@ export default async function ReportLeadsPage({
   const campaign = (sp.campaign || '').trim();
   const group = (sp.group || '').trim();
 
-  const reportHref = `/dashboard/wheeler-reports/c/${slug}/report?from=${from}&to=${to}`;
+  const uniquePeople = sp.unique !== '0';
+  const reportQ = new URLSearchParams({ from, to, unique: uniquePeople ? '1' : '0' });
+  const reportHref = `/dashboard/wheeler-reports/c/${slug}/report?${reportQ}`;
 
   const sb = await userClient();
-  const { stores, leads, ads } = await loadLeadsPageRows(sb, client.id, from, to);
+  const loaded = await loadLeadsPageRows(sb, client.id, from, to);
+  const stores = loaded.stores;
+  const ads = loaded.ads;
+  // Match report tables: unique people vs every form fill.
+  const leads = uniquePeople ? uniqueLeadsByPerson(loaded.leads) : loaded.leads;
   const nameOf = (id: string | null) => stores.find((s) => s.id === id)?.name ?? SHARED_LABEL;
   const google = ads.filter((a) => a.platform === 'google');
 
@@ -145,6 +153,9 @@ export default async function ReportLeadsPage({
   if (sourceKey) keep.source = sourceKey;
   if (campaign) keep.campaign = campaign;
   if (group) keep.group = group;
+  keep.unique = uniquePeople ? '1' : '0';
+  if (uniquePeople) contextBits.push('Unique leads');
+  else contextBits.push('All form fills');
 
   return (
     <LeadsClient

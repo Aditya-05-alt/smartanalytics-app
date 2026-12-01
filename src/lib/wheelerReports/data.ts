@@ -42,7 +42,7 @@ function normalizeAds(ads: AdStat[]): AdStat[] {
 export async function loadLeadsPageRows(sb: SupabaseClient, clientId: string, from: string, to: string) {
   const [stores, leads, ads] = await Promise.all([
     loadStores(sb, clientId),
-    all<Lead>((a, b) => sb.from('wheeler_reports_leads').select('external_id, store_id, lead_date, source, medium, campaign, lead_type, form, contact_name')
+    all<Lead>((a, b) => sb.from('wheeler_reports_leads').select('external_id, store_id, lead_date, source, medium, campaign, lead_type, form, contact_name, person_hash')
       .eq('client_id', clientId).gte('lead_date', from).lte('lead_date', to).order('lead_date').range(a, b)),
     all<AdStat>((a, b) => sb.from('wheeler_reports_ad_stats').select('platform, date_from, date_to, campaign_id, campaign_name, channel, campaign_group, store_id, cost, impressions, clicks, search_impression_share, platform_leads, source')
       .eq('client_id', clientId).lte('date_from', to).gte('date_to', from).order('date_from').range(a, b)),
@@ -53,7 +53,7 @@ export async function loadLeadsPageRows(sb: SupabaseClient, clientId: string, fr
 export async function loadReportRows(sb: SupabaseClient, clientId: string, from: string, to: string) {
   const [stores, leads, ads, media, sales, other] = await Promise.all([
     loadStores(sb, clientId),
-    all<Lead>((a, b) => sb.from('wheeler_reports_leads').select('external_id, store_id, lead_date, source, medium, campaign, lead_type, form, contact_name')
+    all<Lead>((a, b) => sb.from('wheeler_reports_leads').select('external_id, store_id, lead_date, source, medium, campaign, lead_type, form, contact_name, person_hash')
       .eq('client_id', clientId).gte('lead_date', from).lte('lead_date', to).order('lead_date').range(a, b)),
     all<AdStat>((a, b) => sb.from('wheeler_reports_ad_stats').select('platform, date_from, date_to, campaign_id, campaign_name, channel, campaign_group, store_id, cost, impressions, clicks, search_impression_share, platform_leads, source')
       .eq('client_id', clientId).lte('date_from', to).gte('date_to', from).order('date_from').range(a, b)),

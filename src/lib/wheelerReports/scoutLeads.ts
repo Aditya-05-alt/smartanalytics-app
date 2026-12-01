@@ -226,8 +226,9 @@ export async function fetchScoutLeads(opts: {
 
 /** Days re-pulled on each scheduled Scout sync (late leads + timezone edge). */
 export const scoutLeadsLookbackDays = () => {
-  const n = Number(process.env.SCOUT_LEADS_LOOKBACK_DAYS || '14');
-  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 90) : 14;
+  // Keep at least a full month so Media Cost stays aligned with Scout for MTD.
+  const n = Number(process.env.SCOUT_LEADS_LOOKBACK_DAYS || '35');
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 90) : 35;
 };
 
 /**

@@ -22,38 +22,43 @@ type Props = {
   months: Range[];
   /** Latest selectable day (client timezone today). */
   maxDate?: string;
+  /** Unique people (default) vs every form fill. */
+  uniquePeople?: boolean;
 };
 
 export default function ReportDateControls({
-  slug, from, to, locationsSelected, locations, months, maxDate,
+  slug, from, to, locationsSelected, locations, months, maxDate, uniquePeople = true,
 }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [sel, setSel] = useState({ from, to, locations: locationsSelected });
+  const [sel, setSel] = useState({ from, to, locations: locationsSelected, unique: uniquePeople });
   useEffect(() => {
-    setSel({ from, to, locations: locationsSelected });
-  }, [from, to, locationsSelected]);
+    setSel({ from, to, locations: locationsSelected, unique: uniquePeople });
+  }, [from, to, locationsSelected, uniquePeople]);
 
   const pickerValue = useMemo(
     () => rangePickerValueFromISO(sel.from, sel.to) || { start: sel.from, end: sel.to, preset: 'custom' },
     [sel.from, sel.to],
   );
 
-  const reportHref = (f: string, t: string, locs: string[]) => {
+  const reportHref = (f: string, t: string, locs: string[], unique = sel.unique) => {
     const q = new URLSearchParams({ from: f, to: t });
     const loc = serializeLocations(locs);
     if (loc) q.set('location', loc);
+    q.set('unique', unique ? '1' : '0');
     return `/dashboard/wheeler-reports/c/${slug}/report?${q}`;
   };
 
   useEffect(() => {
     const focus = [
-      ...months.map((x) => reportHref(x.from, x.to, sel.locations)),
-      reportHref(sel.from, sel.to, []),
+      ...months.map((x) => reportHref(x.from, x.to, sel.locations, sel.unique)),
+      reportHref(sel.from, sel.to, [], sel.unique),
+      reportHref(sel.from, sel.to, sel.locations, true),
+      reportHref(sel.from, sel.to, sel.locations, false),
     ];
     for (const h of focus) router.prefetch(h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, sel.from, sel.to, sel.locations, months, router]);
+  }, [slug, sel.from, sel.to, sel.locations, sel.unique, months, router]);
 
   const sameLocs = (a: string[], b: string[]) => {
     if (a.length !== b.length) return false;
@@ -62,11 +67,11 @@ export default function ReportDateControls({
   };
 
   // Soft replace — no freeze overlay / green bar; Suspense shows table skeleton.
-  const go = (f: string, t: string, locs = sel.locations) => {
-    if (f === sel.from && t === sel.to && sameLocs(locs, sel.locations)) return;
-    setSel({ from: f, to: t, locations: locs });
+  const go = (f: string, t: string, locs = sel.locations, unique = sel.unique) => {
+    if (f === sel.from && t === sel.to && sameLocs(locs, sel.locations) && unique === sel.unique) return;
+    setSel({ from: f, to: t, locations: locs, unique });
     startTransition(() => {
-      router.replace(reportHref(f, t, locs));
+      router.replace(reportHref(f, t, locs, unique));
     });
   };
 
@@ -76,7 +81,7 @@ export default function ReportDateControls({
     let f = resolved.start;
     let t = resolved.end;
     if (f > t) [f, t] = [t, f];
-    go(f, t, sel.locations);
+    go(f, t, sel.locations, sel.unique);
   };
 
   const monthActive = (x: Range) =>
@@ -85,21 +90,21 @@ export default function ReportDateControls({
 
   return (
     <section className={'controls' + (pending ? ' is-pending' : '')} aria-label="Report filters" aria-busy={pending || undefined}>
-      <div className="chips" role="group" aria-label="Month">
-        {months.map((x) => (
-          <button
-            key={x.from}
-            type="button"
-            className="chip"
-            aria-current={monthActive(x) || undefined}
-            onClick={() => go(x.from, x.to)}
-          >
-            {x.label}
-          </button>
-        ))}
-      </div>
-      <div className="row wr-filter-row">
-        <div className="field wr-date-field">
+      <div className="wr-month-date-row">
+        <div className="chips" role="group" aria-label="Month">
+          {months.map((x) => (
+            <button
+              key={x.from}
+              type="button"
+              className="chip"
+              aria-current={monthActive(x) || undefined}
+              onClick={() => go(x.from, x.to)}
+            >
+              {x.label}
+            </button>
+          ))}
+        </div>
+        <div className="field wr-date-field wr-date-beside-months">
           <span>Date range</span>
           <CalendarRangePicker
             value={pickerValue}
@@ -107,6 +112,8 @@ export default function ReportDateControls({
             maxDate={maxDate || undefined}
           />
         </div>
+      </div>
+      <div className="row wr-filter-row">
         <div className="field wr-location-field">
           <span>Location</span>
           <LocationMultiSelect
@@ -115,6 +122,14 @@ export default function ReportDateControls({
             onChange={(next) => go(sel.from, sel.to, next)}
           />
         </div>
+        <label className="wr-unique-leads-check">
+          <input
+            type="checkbox"
+            checked={sel.unique}
+            onChange={(e) => go(sel.from, sel.to, sel.locations, e.target.checked)}
+          />
+          <span>Unique leads</span>
+        </label>
       </div>
     </section>
   );

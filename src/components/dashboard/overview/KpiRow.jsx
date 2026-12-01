@@ -7,8 +7,8 @@ import { useClient } from '../ClientContext';
 import { useOverview } from './OverviewDataContext';
 import { pctChange } from '@/lib/overview/comparePeriod';
 
-/** Explore CSV month import only — no true day-level GA4 series. */
-const CSV_IMPORT_NO_DAILY_CLIENT_IDS = new Set(['3625691103']); // Southwest Ford
+/** CSV-backed dealers — keep chart, show no-daily-sync notice. */
+const CSV_IMPORT_NO_DAILY_SYNC_CLIENT_IDS = new Set(['3625691103']); // Southwest Ford
 
 const TAB_LABELS = {
   all:   'All Pages',
@@ -135,9 +135,9 @@ export default function KpiRow() {
   const viewsLabel = `${TAB_LABELS[tab] || 'Page'} Views`;
   const kpiLoading = loading || (tab === 'vdp' && vdpFiltersLoading);
   const kpiCompareLoading = compareLoading || (tab === 'vdp' && vdpFiltersLoading);
-  const hideDailyChart =
+  const showCsvImportAlert =
     tab === 'vdp' &&
-    CSV_IMPORT_NO_DAILY_CLIENT_IDS.has(String(client?.ga4CustomerId || ''));
+    CSV_IMPORT_NO_DAILY_SYNC_CLIENT_IDS.has(String(client?.ga4CustomerId || ''));
 
   return (
     <KpiRowChart
@@ -156,7 +156,7 @@ export default function KpiRow() {
       comparePeriodLabel={comparePeriodLabel}
       mom={mom}
       yoy={yoy}
-      hideDailyChart={hideDailyChart}
+      showCsvImportAlert={showCsvImportAlert}
       dealerName={client?.name || 'Southwest Ford'}
     />
   );
@@ -178,7 +178,7 @@ function KpiRowChart({
   comparePeriodLabel,
   mom,
   yoy,
-  hideDailyChart = false,
+  showCsvImportAlert = false,
   dealerName = '',
 }) {
   const [chartMode, setChartMode] = useState('bar');
@@ -250,51 +250,50 @@ function KpiRowChart({
       )}
 
       <div className="kpi-inline-chart">
+        {showCsvImportAlert && (
+          <div className="kpi-csv-import-note" role="status">
+            <strong>{dealerName}</strong> — CSV import. No daily GA4 sync for this
+            dealer.
+          </div>
+        )}
         <div className="kpi-inline-head kpi-inline-head--compare">
           <div className="kpi-inline-head-left">
             <div className="kpi-inline-title">{viewsLabel} by Date</div>
           </div>
-          {!hideDailyChart && (
-            <div className="kpi-inline-head-right">
-              {compareEnabled && (
-                <div className="kpi-chart-legend">
-                  <span className="kpi-chart-legend-item">
-                    <span className="kpi-chart-legend-dot" style={{ background: COLOR_CUR }} />
-                    {currentPeriodLabel}
-                  </span>
-                  <span className="kpi-chart-legend-item">
-                    <span className="kpi-chart-legend-dot" style={{ background: COLOR_CMP }} />
-                    {comparePeriodLabel}
-                  </span>
-                </div>
-              )}
-              <div className="chart-mode" role="group" aria-label="Chart type">
-                <button
-                  type="button"
-                  className={`cm-btn ${chartMode === 'bar' ? 'active' : ''}`}
-                  onClick={() => setChartMode('bar')}
-                  aria-pressed={chartMode === 'bar'}
-                >
-                  Bar
-                </button>
-                <button
-                  type="button"
-                  className={`cm-btn ${chartMode === 'line' ? 'active' : ''}`}
-                  onClick={() => setChartMode('line')}
-                  aria-pressed={chartMode === 'line'}
-                >
-                  Line
-                </button>
+          <div className="kpi-inline-head-right">
+            {compareEnabled && (
+              <div className="kpi-chart-legend">
+                <span className="kpi-chart-legend-item">
+                  <span className="kpi-chart-legend-dot" style={{ background: COLOR_CUR }} />
+                  {currentPeriodLabel}
+                </span>
+                <span className="kpi-chart-legend-item">
+                  <span className="kpi-chart-legend-dot" style={{ background: COLOR_CMP }} />
+                  {comparePeriodLabel}
+                </span>
               </div>
+            )}
+            <div className="chart-mode" role="group" aria-label="Chart type">
+              <button
+                type="button"
+                className={`cm-btn ${chartMode === 'bar' ? 'active' : ''}`}
+                onClick={() => setChartMode('bar')}
+                aria-pressed={chartMode === 'bar'}
+              >
+                Bar
+              </button>
+              <button
+                type="button"
+                className={`cm-btn ${chartMode === 'line' ? 'active' : ''}`}
+                onClick={() => setChartMode('line')}
+                aria-pressed={chartMode === 'line'}
+              >
+                Line
+              </button>
             </div>
-          )}
+          </div>
         </div>
 
-        {hideDailyChart ? (
-          <div className="kpi-csv-import-note" role="status">
-            <strong>{dealerName}</strong> — CSV import. No daily data available.
-          </div>
-        ) : (
           <div className="kpi-big-chart">
             <div className="kpi-big-y">
               {yTicks.map((tick, i) => (
@@ -480,7 +479,6 @@ function KpiRowChart({
               )}
             </div>
           </div>
-        )}
       </div>
     </div>
   );

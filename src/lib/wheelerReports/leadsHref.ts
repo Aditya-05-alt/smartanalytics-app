@@ -7,6 +7,8 @@ export type LeadsHrefFilters = {
   campaign?: string;
   group?: string;
   leadType?: 'unlock_price' | 'financing' | 'other';
+  /** Keep unique/all mode when drilling into lead counts. */
+  unique?: boolean;
 };
 
 export function leadsHref(
@@ -23,5 +25,7 @@ export function leadsHref(
   if (filters.campaign) q.set('campaign', filters.campaign);
   if (filters.group) q.set('group', filters.group);
   if (filters.leadType) q.set('lead_type', filters.leadType);
+  if (filters.unique === false) q.set('unique', '0');
+  else if (filters.unique === true) q.set('unique', '1');
   return `/dashboard/wheeler-reports/c/${slug}/report/leads?${q}`;
 }

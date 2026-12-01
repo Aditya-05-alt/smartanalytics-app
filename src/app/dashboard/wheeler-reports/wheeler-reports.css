@@ -247,6 +247,34 @@
 }
 .wr .wr-head-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .wr .wr-filter-row { align-items: flex-end; }
+.wr .wr-month-date-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  width: 100%;
+}
+.wr .wr-month-date-row .chips { flex: 1 1 auto; }
+.wr .wr-date-beside-months { flex: 0 1 14rem; min-width: 11rem; }
+.wr .wr-unique-leads-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+  color: var(--t);
+  font-size: 13px;
+  font-weight: 500;
+}
+.wr .wr-unique-leads-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent, #b6f24a);
+  cursor: pointer;
+}
 .wr .wr-date-field { min-width: 12rem; }
 .wr .wr-date-field .cdr-wrap { width: 100%; }
 .wr .wr-date-field .dr-trigger {

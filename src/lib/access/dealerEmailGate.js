@@ -2,12 +2,17 @@
  * Dealers visible only to specific emails (everyone else keeps normal access).
  * Keys: smart_hoot_config.id and/or ga4_customer_id.
  */
+const SOUTHWEST_FORD_EMAILS = [
+  'shweta@brandmirchi.com',
+  'aditya@brandmirchi.com',
+];
+
 const BY_HOOT_ID = {
-  42: ['shweta@brandmirchi.com'], // Southwest Ford
+  42: SOUTHWEST_FORD_EMAILS, // Southwest Ford
 };
 
 const BY_GA4_CLIENT_ID = {
-  '3625691103': ['shweta@brandmirchi.com'], // Southwest Ford
+  '3625691103': SOUTHWEST_FORD_EMAILS, // Southwest Ford
 };
 
 function normEmail(email) {

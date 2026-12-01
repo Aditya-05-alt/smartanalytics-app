@@ -24,8 +24,10 @@ SET
 WHERE id = 42
    OR ga4_customer_id::text = '3625691103';
 
+-- Keep Overview visible via hoot is_active, but do NOT daily-sync GA4
+-- (property access 403; VDP loaded from CSV import).
 UPDATE public.smart_ga4_config
-SET is_active = true
+SET is_active = false
 WHERE client_id = '3625691103';
 
 -- Step 3: extract mid-path VIN from /viewdetails/... for this dealer too
