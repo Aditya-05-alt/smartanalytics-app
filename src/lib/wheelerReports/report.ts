@@ -282,7 +282,10 @@ export function buildReport(input: ReportInput) {
   const fbLeads = leads.filter(isMeta);
   const metaPlatformLeads = (rows: AdStat[]) =>
     Math.round(sum(rows, (a) => (a.platform_leads ?? 0) * share(a)));
-  const metaHasPlatformLeads = meta.some((a) => (a.platform_leads ?? 0) > 0);
+  // Prefer Scout/website Facebook leads when present. Manual Meta platform_leads
+  // (or empty warehouse leads) must not override Scout counts.
+  const metaHasPlatformLeads =
+    fbLeads.length === 0 && meta.some((a) => (a.platform_leads ?? 0) > 0);
   const metaSpendOf = (rows: AdStat[]) => sum(rows, (a) => a.cost * share(a));
   // Warehouse Meta is account-daily (store_id null). Split that shared spend across
   // stores by Facebook website-lead share so Cost / lead is readable per store.
@@ -317,8 +320,9 @@ export function buildReport(input: ReportInput) {
     if (m === 'referral') return 'Referral';
     return 'Organic';
   };
-  const isWarehouseMetaRow = (a: AdStat) =>
-    a.campaign_id.startsWith('wh-acct-') || a.campaign_group === 'Warehouse';
+  // Account-daily only (wh-acct-*). Campaign-daily warehouse rows also use
+  // campaign_group "Warehouse" but must stay real campaigns for Facebook by campaign.
+  const isWarehouseMetaRow = (a: AdStat) => a.campaign_id.startsWith('wh-acct-');
   type MetaAgg = { name: string; type: string; spend: number | null; impressions: number; clicks: number; platform_leads: number; leads: Lead[]; warehouseAcct?: boolean };
   const camps = new Map<string, MetaAgg>();
   for (const a of meta) {
@@ -363,6 +367,8 @@ export function buildReport(input: ReportInput) {
     c.leads.push(l);
     camps.set(key, c);
   }
+  // Website-lead counts always prefer Scout when present; platform_leads is fallback only.
+  const fbLeadTotal = metaHasPlatformLeads ? metaPlatformLeads(meta) : fbLeads.length;
   const metaLeadCount = (c: Pick<MetaAgg, 'platform_leads' | 'leads'>) =>
     metaHasPlatformLeads ? Math.round(c.platform_leads) : c.leads.length;
   const metaRow = (c: Pick<MetaAgg, 'name' | 'type' | 'spend' | 'impressions' | 'clicks' | 'platform_leads' | 'leads' | 'warehouseAcct'>) => {
@@ -370,7 +376,8 @@ export function buildReport(input: ReportInput) {
     return {
       campaign: c.name, type: c.type, spend: c.spend, impressions: Math.round(c.impressions), clicks: Math.round(c.clicks),
       ctr: div(c.clicks, c.impressions), cpc: c.spend == null ? null : div(c.spend, c.clicks), platform_leads: Math.round(c.platform_leads),
-      leads: c.leads.length, share: div(c.leads.length, fbLeads.length) ?? 0,
+      // Keep Website leads / CPL / share on the same lead denominator.
+      leads: leadN, share: div(leadN, fbLeadTotal) ?? 0,
       cost_per_lead: c.spend == null ? null : div(c.spend, leadN),
       price_unlock: c.leads.filter((l) => l.lead_type === 'unlock_price').length,
       payment_calc: c.leads.filter((l) => l.lead_type === 'financing').length,

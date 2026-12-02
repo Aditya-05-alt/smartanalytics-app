@@ -84,7 +84,9 @@ export async function fetchWarehouseMetaDaily(
       impressions: Math.round(Number(r.impressions) || 0),
       clicks: Math.round(Number(r.clicks) || 0),
       search_impression_share: null,
-      platform_leads: Math.round(Number(r.meta_leads) || 0) || null,
+      // Website leads come from Scout. Do not store Meta form/platform lead counts
+      // here — they previously overrode Scout Facebook website leads in the report.
+      platform_leads: null,
       source: 'api',
     }));
     return {

@@ -130,7 +130,7 @@ export default async function ReportBody({
           ]} />
         </Card>
 
-        <Card id="t-fb" title="2. Facebook leads by store" sub="spend from Meta Ads — click a lead count">
+        <Card id="t-fb" title="2. Facebook leads by store" sub="Scout website leads · spend from Meta Ads — click a lead count">
           <Table {...total(r.metaByStore)} sharedLabel={SHARED_LABEL} cols={[
             { key: 'store', label: 'Store', left: true },
             { key: 'spend', label: 'Spend', fmt: (v) => USD2(v as number) },
@@ -191,7 +191,7 @@ export default async function ReportBody({
           ]} />
         </Card>
 
-        <Card id="t-fbc" title="Facebook by campaign" sub="Meta Ads spend and leads by campaign — click any lead count" wide>
+        <Card id="t-fbc" title="Facebook by campaign" sub="Meta Ads spend by campaign · Scout website leads matched by UTM campaign — click any lead count" wide>
           <Table {...total(r.metaByCampaign)} bodyScrollRows={15} cols={[
             { key: 'campaign', label: 'Campaign', left: true },
             { key: 'type', label: 'Type', left: true },

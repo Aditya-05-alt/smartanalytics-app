@@ -117,6 +117,65 @@ describe('buildReport (synthetic)', () => {
     expect(referral).toMatchObject({ leads: 1, spend: null });
     expect(orphanCamp).toBeUndefined();
   });
+  it('matches Scout Facebook leads onto Meta campaign-daily spend by campaign id', () => {
+    const r = buildReport({
+      ...base,
+      from: '2026-10-01',
+      to: '2026-10-31',
+      ads: [
+        ad({
+          platform: 'meta',
+          campaign_id: '120248547360460186',
+          campaign_name: 'A&L Greenville - Video',
+          channel: 'Facebook',
+          campaign_group: 'Warehouse',
+          store_id: 's1',
+          cost: 300,
+          impressions: 1000,
+          clicks: 40,
+          search_impression_share: null,
+          platform_leads: 99,
+          source: 'api',
+          date_from: '2026-10-01',
+          date_to: '2026-10-31',
+        }),
+        ad({
+          platform: 'meta',
+          campaign_id: '120248547409020186',
+          campaign_name: 'A&L Richmond - Branding',
+          channel: 'Facebook',
+          campaign_group: 'Warehouse',
+          store_id: 's2',
+          cost: 200,
+          impressions: 800,
+          clicks: 20,
+          search_impression_share: null,
+          platform_leads: 50,
+          source: 'api',
+          date_from: '2026-10-01',
+          date_to: '2026-10-31',
+        }),
+      ],
+      leads: [
+        lead({ source: 'facebook', medium: 'cpc', campaign: '120248547360460186', lead_type: 'unlock_price' }),
+        lead({ source: 'facebook', medium: 'cpc', campaign: '120248547360460186', lead_type: 'financing' }),
+        lead({ source: 'facebook', medium: 'cpc', campaign: '120248547409020186', lead_type: 'contact_form' }),
+        lead({ source: 'facebook', medium: 'referral', campaign: '', lead_type: 'contact_form' }),
+      ],
+    });
+    const greenville = r.metaByCampaign.find((x) => x.campaign === 'A&L Greenville - Video');
+    const richmond = r.metaByCampaign.find((x) => x.campaign === 'A&L Richmond - Branding');
+    const all = r.metaByCampaign.find((x) => x.campaign === 'All Facebook');
+    expect(greenville).toMatchObject({ leads: 2, spend: 300, price_unlock: 1, payment_calc: 1 });
+    expect(richmond).toMatchObject({ leads: 1, spend: 200, other_forms: 1 });
+    expect(greenville?.cost_per_lead).toBeCloseTo(150);
+    expect(greenville?.link_campaign).toBe('A&L Greenville - Video');
+    expect(richmond?.link_campaign).toBe('A&L Richmond - Branding');
+    expect(all).toMatchObject({ leads: 4, spend: 500 });
+    // Scout website leads win over Meta platform_leads on ad rows.
+    expect(r.kpis.meta_leads).toBe(4);
+    expect(r.kpis.meta_cpl).toBeCloseTo(125);
+  });
   it('allocates account-level Meta spend across stores by Facebook lead share', () => {
     const r = buildReport({
       ...base,

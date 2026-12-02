@@ -113,7 +113,7 @@ export default async function DataPage({ params, searchParams }: { params: Promi
                   Scout API: {scoutReady
                     ? <span className="msg-ok">connected · daily cron refreshes the last 14 days</span>
                     : <span className="msg-warn">SCOUT_RV_API_KEY missing on the server</span>}.
-                  {' '}Pulls real website leads (Google CPC, organic, direct, etc.). Facebook website leads appear when Scout has them; Meta Ads platform leads still come from the Meta sync above.
+                  {' '}Pulls real website leads (Google CPC, organic, direct, Facebook, etc.). Facebook website leads and form columns always come from Scout when present; Meta sync supplies spend only.
                 </p>
                 <ActionForm action={syncScoutLeads.bind(null, slug)} submit="Sync Scout leads now">
                   <label className="field"><span>From</span><input type="date" name="from" defaultValue={scoutMonthStart} required /></label>
