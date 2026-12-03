@@ -6,7 +6,7 @@ import { loadStores } from '@/lib/wheelerReports/data';
 import { env } from '@/lib/wheelerReports/env';
 import { addDays, monthEnd, monthName, monthStart, todayInZone } from '@/lib/wheelerReports/dates';
 import { SCOUT_AL_SLUG } from '@/lib/wheelerReports/scoutLeads';
-import { saveMonthly, syncNow, syncScoutLeads, syncWarehouseClonesNow, syncWarehouseMetaNow, uploadGoogleReport, uploadLeads } from './actions';
+import { saveMonthly, syncNow, syncScoutLeads, syncScoutSales, syncWarehouseClonesNow, syncWarehouseMetaNow, uploadGoogleReport, uploadLeads } from './actions';
 
 export default async function DataPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ month?: string }> }) {
   const { slug } = await params;
@@ -21,17 +21,34 @@ export default async function DataPage({ params, searchParams }: { params: Promi
   const month = sp.month && /^\d{4}-\d{2}-01$/.test(sp.month) ? sp.month : thisMonth;
   const end = monthEnd(month);
 
-  const [stores, { data: media }, { data: sales }, { data: manual }, { count: metaApi }, { data: runs }] = await Promise.all([
+  const [stores, { data: media }, { data: salesRows }, { data: manual }, { count: metaApi }, { data: runs }] = await Promise.all([
     loadStores(sb, client.id),
     sb.from('wheeler_reports_media_spend').select('store_id, amount').eq('client_id', client.id).eq('month', month),
-    sb.from('wheeler_reports_sales').select('store_id, units').eq('client_id', client.id).eq('date_from', month).eq('date_to', end),
+    // Monthly manual rows or Scout daily store-days overlapping this month.
+    sb.from('wheeler_reports_sales').select('store_id, units, date_from, date_to').eq('client_id', client.id).lte('date_from', end).gte('date_to', month),
     sb.from('wheeler_reports_ad_stats').select('store_id, cost').eq('client_id', client.id).eq('platform', 'meta').eq('source', 'manual').eq('date_from', month).eq('date_to', end),
     sb.from('wheeler_reports_ad_stats').select('id', { count: 'exact', head: true }).eq('client_id', client.id).eq('platform', 'meta').eq('source', 'api').gte('date_from', month).lte('date_to', end),
     sb.from('wheeler_reports_sync_runs').select('kind, started_at, status, rows, message').eq('client_id', client.id).order('started_at', { ascending: false }).limit(15),
   ]);
+  const salesByStore = new Map<string, number>();
+  const monthlySales = new Map<string, number>();
+  const dailySales = new Map<string, number>();
+  for (const r of salesRows || []) {
+    const units = Number(r.units) || 0;
+    if (r.date_from === month && r.date_to === end) monthlySales.set(r.store_id, units);
+    else dailySales.set(r.store_id, (dailySales.get(r.store_id) || 0) + units);
+  }
+  for (const s of stores) {
+    if (monthlySales.has(s.id)) salesByStore.set(s.id, monthlySales.get(s.id)!);
+    else if (dailySales.has(s.id)) salesByStore.set(s.id, dailySales.get(s.id)!);
+  }
   const get = (rows: { store_id: string; [k: string]: unknown }[] | null, id: string, col: string) => {
     const r = rows?.find((x) => x.store_id === id);
     return r ? String(r[col]) : '';
+  };
+  const getSales = (id: string) => {
+    const n = salesByStore.get(id);
+    return n == null ? '' : String(n);
   };
   const googleReady = !!client.google_ads_customer_id && env.google.configured();
   const metaReady = !!client.meta_ad_account_id && env.meta.configured();
@@ -124,6 +141,21 @@ export default async function DataPage({ params, searchParams }: { params: Promi
             </Card>
           )}
 
+          {slug === SCOUT_AL_SLUG && (
+            <Card id="scout-sales" title="Sync Scout sales (Motility deals)" sub="A&L only · same numbers Anne reconciles to">
+              <div className="body">
+                <p className="note">
+                  Pulls sold units from Scout <code>/sales</code> (Motility deals file) into Media Cost sales by store and sold date.
+                  Replaces any prior sales rows in the selected range.
+                </p>
+                <ActionForm action={syncScoutSales.bind(null, slug)} submit="Sync Scout sales now">
+                  <label className="field"><span>From</span><input type="date" name="from" defaultValue={scoutMonthStart} required /></label>
+                  <label className="field"><span>To</span><input type="date" name="to" defaultValue={scoutToday} required /></label>
+                </ActionForm>
+              </div>
+            </Card>
+          )}
+
           <Card id="leads" title="Upload lead export" sub="Scout website leads, CSV">
             <div className="body">
               <ActionForm action={uploadLeads.bind(null, slug)} submit="Upload leads">
@@ -164,12 +196,12 @@ export default async function DataPage({ params, searchParams }: { params: Promi
                       <td><input name={`media_${s.id}`} type="number" min="0" step="0.01" defaultValue={get(media, s.id, 'amount')} aria-label={`Media spend, ${s.name}`} style={{ width: '9rem' }} /></td>
                       <td>{metaApi ? <span className="note">from Meta API</span>
                         : <input name={`fb_${s.id}`} type="number" min="0" step="0.01" defaultValue={get(manual, s.id, 'cost')} aria-label={`Facebook spend, ${s.name}`} style={{ width: '9rem' }} />}</td>
-                      <td><input name={`sales_${s.id}`} type="number" min="0" step="1" defaultValue={get(sales, s.id, 'units')} aria-label={`Sales, ${s.name}`} style={{ width: '7rem' }} /></td>
+                      <td><input name={`sales_${s.id}`} type="number" min="0" step="1" defaultValue={getSales(s.id)} aria-label={`Sales, ${s.name}`} style={{ width: '7rem' }} /></td>
                     </tr>
                   ))}</tbody>
                 </table></div>
               </ActionForm>
-              <p className="note">Leave a cell empty to clear it. Total media spend, when entered, is used as the month&apos;s Total spend instead of Google + Meta spend. Facebook spend here is only for months the Meta API doesn&apos;t cover. Monthly sales are spread evenly over the month when fewer days are selected.</p>
+              <p className="note">Leave a cell empty to clear it. Total media spend, when entered, is used as the month&apos;s Total spend instead of Google + Meta spend. Facebook spend here is only for months the Meta API doesn&apos;t cover. Sales shown here include Scout Motility sync (by sold day) when present; saving a month row replaces that store&apos;s sales for the month.</p>
             </div>
           </Card>
 

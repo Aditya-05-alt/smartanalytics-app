@@ -47,22 +47,6 @@ type Props = {
   initialLeadType?: string;
 };
 
-function useLoadPercent(active: boolean) {
-  const [percent, setPercent] = useState(0);
-  useEffect(() => {
-    if (!active) {
-      setPercent(100);
-      return undefined;
-    }
-    setPercent(0);
-    const timer = setInterval(() => {
-      setPercent((value) => Math.min(95, value + Math.max(0.5, (95 - value) * 0.08)));
-    }, 120);
-    return () => clearInterval(timer);
-  }, [active]);
-  return Math.round(percent);
-}
-
 export default function LeadsClient({
   slug,
   clientName,
@@ -82,7 +66,6 @@ export default function LeadsClient({
 }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const loadPercent = useLoadPercent(pending);
   const [form, setForm] = useState(initialForm);
   const [medium, setMedium] = useState(initialMedium);
   const [leadType, setLeadType] = useState(initialLeadType);
@@ -205,10 +188,10 @@ export default function LeadsClient({
 
       <div className="wr-leads-table-wrap">
         {pending && (
-          <div className="adc-table-overlay wr-loading-overlay" role="status" aria-live="polite" aria-label={`Loading ${loadPercent}%`}>
-            <div className="adc-table-loader dealer-compare-loader">
+          <div className="adc-table-overlay wr-loading-overlay" role="status" aria-live="polite" aria-busy="true" aria-label="Loading">
+            <div className="adc-table-loader">
               <span className="adc-table-spinner" aria-hidden />
-              <span className="adc-table-loader-text">Loading {loadPercent}%</span>
+              <span className="adc-table-loader-text">Loading…</span>
             </div>
           </div>
         )}

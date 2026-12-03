@@ -11,6 +11,7 @@ import { logRun, replaceAdStats, syncClient, syncWarehouseMeta } from '@/lib/whe
 import { syncWarehouseClonesForClient, type WarehouseCloneKind } from '@/lib/wheelerReports/warehouseClone';
 import { isISODate, monthEnd, todayInZone } from '@/lib/wheelerReports/dates';
 import { SCOUT_AL_SLUG, syncScoutLeadsForClient } from '@/lib/wheelerReports/scoutLeads';
+import { syncScoutSalesForClient } from '@/lib/wheelerReports/scoutSales';
 import type { Platform } from '@/lib/wheelerReports/types';
 
 export type Result = { ok: boolean; message: string } | null;
@@ -130,6 +131,20 @@ export async function syncScoutLeads(slug: string, _prev: Result, form: FormData
   const from = optDate(form.get('from')) || `${today.slice(0, 7)}-01`;
   const to = optDate(form.get('to')) || today;
   const res = await syncScoutLeadsForClient(sb, client, { from, to });
+  revalidatePath(`/dashboard/wheeler-reports/c/${slug}`, 'layout');
+  return { ok: res.ok, message: res.message };
+}
+
+/** Pull Motility sales (Scout sales API) into Media Cost sales rows (A&L only). */
+export async function syncScoutSales(slug: string, _prev: Result, form: FormData): Promise<Result> {
+  if (slug !== SCOUT_AL_SLUG) {
+    return { ok: false, message: 'Scout sales sync is only enabled for A&L RV Sales.' };
+  }
+  const { client, sb } = await setup(slug);
+  const today = todayInZone(client.timezone);
+  const from = optDate(form.get('from')) || `${today.slice(0, 7)}-01`;
+  const to = optDate(form.get('to')) || today;
+  const res = await syncScoutSalesForClient(sb, client, { from, to });
   revalidatePath(`/dashboard/wheeler-reports/c/${slug}`, 'layout');
   return { ok: res.ok, message: res.message };
 }

@@ -27,6 +27,7 @@ type NavApi = {
 
 export const FreezeNavContext = createContext<NavApi | null>(null);
 const DEALER_SWITCH_KEY = 'wr-dealer-switching';
+const SOFT_LOADER_MIN_MS = 320;
 
 export function useFreezeNav() {
   const ctx = useContext(FreezeNavContext);
@@ -70,12 +71,16 @@ export function FreezeProvider({
   const pathTab = tabFromPath(pathname);
   const [optimisticTab, setOptimisticTab] = useState<Tab | null>(null);
   const [dealerLoading, setDealerLoading] = useState(readDealerSwitchFlag);
+  const [softLoading, setSoftLoading] = useState(false);
+  const softFromPathRef = useRef<string | null>(null);
+  const softSinceRef = useRef(0);
   const tab = optimisticTab ?? pathTab;
+  const routeLoading = isRouteLoading(children);
 
-  // Persist each tab's last UI so switching back is instant (no remount / no loader).
+  // Persist each tab's last UI so switching back is instant.
   const cacheRef = useRef<Partial<Record<Tab, ReactNode>>>({});
   const [, bump] = useState(0);
-  if (pathTab != null && !dealerLoading && !isRouteLoading(children)) {
+  if (pathTab != null && !dealerLoading && !routeLoading && !softLoading) {
     cacheRef.current[pathTab] = children;
   }
 
@@ -101,20 +106,42 @@ export function FreezeProvider({
     } catch {
       /* ignore */
     }
-    const t = window.setTimeout(() => setDealerLoading(false), 500);
+    if (routeLoading) return;
+    const t = window.setTimeout(() => setDealerLoading(false), 280);
     return () => window.clearTimeout(t);
-  }, [dealerLoading, pathname]);
+  }, [dealerLoading, pathname, routeLoading]);
+
+  // Keep All Dealers–style overlay until the destination path lands and is ready.
+  useEffect(() => {
+    if (!softLoading) return;
+    // Still on the path we started from — navigation has not committed yet.
+    if (softFromPathRef.current != null && pathname === softFromPathRef.current) return;
+    if (routeLoading) return;
+    if (optimisticTab && pathTab !== optimisticTab) return;
+
+    const remain = Math.max(0, SOFT_LOADER_MIN_MS - (Date.now() - softSinceRef.current));
+    const t = window.setTimeout(() => {
+      setSoftLoading(false);
+      softFromPathRef.current = null;
+    }, remain);
+    return () => window.clearTimeout(t);
+  }, [softLoading, pathname, routeLoading, optimisticTab, pathTab]);
 
   const navigate = useCallback(
     (href: string) => {
       const next = tabFromPath(href);
+      softFromPathRef.current = pathname;
+      softSinceRef.current = Date.now();
+      setSoftLoading(true);
       if (next) {
         setOptimisticTab(next);
         if (cacheRef.current[next]) bump((n) => n + 1);
+      } else {
+        setOptimisticTab(null);
       }
       router.push(href);
     },
-    [router],
+    [router, pathname],
   );
 
   const navigateDealer = useCallback(
@@ -125,6 +152,8 @@ export function FreezeProvider({
         /* ignore */
       }
       setDealerLoading(true);
+      setSoftLoading(false);
+      softFromPathRef.current = null;
       cacheRef.current = {};
       router.push(href);
     },
@@ -147,13 +176,17 @@ export function FreezeProvider({
   const cached = cacheRef.current;
   const keys = Object.keys(cached) as Tab[];
   const show = tab ?? pathTab;
-  const waiting = Boolean(show && !cached[show]);
+  const waiting =
+    softLoading ||
+    dealerLoading ||
+    routeLoading ||
+    Boolean(show && !cached[show]);
 
   return (
     <FreezeNavContext.Provider value={value}>
       {header}
       <div className="wr-body">
-        <FreezeScreen active={dealerLoading || waiting} />
+        <FreezeScreen active={waiting} />
         {keys.map((k) => (
           <div
             key={k}
@@ -164,7 +197,8 @@ export function FreezeProvider({
             {cached[k]}
           </div>
         ))}
-        {show && !cached[show] && pathTab === show && !isRouteLoading(children) ? children : null}
+        {show && !cached[show] && pathTab === show && !routeLoading ? children : null}
+        {!pathTab && !routeLoading ? children : null}
       </div>
     </FreezeNavContext.Provider>
   );

@@ -8,12 +8,19 @@ import { SOURCE_COLUMNS } from '@/lib/wheelerReports/leadSources';
 import { monthName, rangeLabel } from '@/lib/wheelerReports/dates';
 import { NUM, PCT, USD, USD2 } from '@/lib/wheelerReports/format';
 import { leadsHref, type LeadsHrefFilters } from '@/lib/wheelerReports/leadsHref';
+import { salesHref, type SalesHrefFilters } from '@/lib/wheelerReports/salesHref';
 import { filterRowsByLocation } from '@/lib/wheelerReports/filterByLocation';
 
 function link(slug: string, from: string, to: string, count: unknown, filters: LeadsHrefFilters = {}, enabled = true) {
   const label = NUM(count as number);
   if (!enabled) return label;
   return <LeadCountLink href={leadsHref(slug, from, to, filters)}>{label}</LeadCountLink>;
+}
+
+function salesLink(slug: string, from: string, to: string, count: unknown, filters: SalesHrefFilters = {}, enabled = true) {
+  const label = NUM(count as number);
+  if (!enabled || count == null) return label;
+  return <LeadCountLink href={salesHref(slug, from, to, filters)} title="Open sales">{label}</LeadCountLink>;
 }
 
 function storeFilter(store: unknown): { filters: LeadsHrefFilters; ok: boolean } {
@@ -53,6 +60,10 @@ export default async function ReportBody({
     locStore && !filters.store ? { ...filters, store: locStore, unique: uniquePeople } : { ...filters, unique: uniquePeople };
   const L = (count: unknown, filters: LeadsHrefFilters = {}, enabled = true) =>
     link(slug, from, to, count, withLoc(filters), enabled);
+  const withSalesLoc = (filters: SalesHrefFilters): SalesHrefFilters =>
+    locStore && !filters.store ? { ...filters, store: locStore } : filters;
+  const S = (count: unknown, filters: SalesHrefFilters = {}, enabled = true) =>
+    salesLink(slug, from, to, count, withSalesLoc(filters), enabled);
   const leadsSub = uniquePeople
     ? 'unique website leads (one per person) — click a lead count'
     : 'all website form fills — click a lead count';
@@ -73,7 +84,7 @@ export default async function ReportBody({
       <section className="kpis" aria-label="Totals">
         <div className="kpi"><span className="v">{USD(k.total_spend)}</span><span className="l">Total spend</span></div>
         <div className="kpi"><span className="v">{L(k.leads, { channel: 'all', store: 'All stores' })}</span><span className="l">Total leads</span></div>
-        <div className="kpi"><span className="v">{k.sales == null ? '—' : NUM(k.sales)}</span><span className="l">Total sales</span>{k.sales == null && <span className="n">Waiting on wheeler_reports_sales data</span>}</div>
+        <div className="kpi"><span className="v">{k.sales == null ? '—' : S(k.sales, { store: 'All stores' })}</span><span className="l">Total sales</span>{k.sales == null && <span className="n">Waiting on wheeler_reports_sales data</span>}</div>
         <div className="kpi"><span className="v">{USD2(k.cost_per_lead)}</span><span className="l">Cost per lead</span></div>
         <div className="kpi"><span className="v">{k.cost_per_sale == null ? '—' : USD2(k.cost_per_sale)}</span><span className="l">Cost per sale</span>{k.sales == null && <span className="n">Waiting on wheeler_reports_sales data</span>}</div>
       </section>
@@ -257,11 +268,19 @@ export default async function ReportBody({
           ]} />
         </Card>
 
-        <Card id="t-sales" title="5. Sales by store" sub="units sold, cost per sale and close rate">
+        <Card id="t-sales" title="5. Sales by store" sub="Scout Motility units — click a sales count">
           {r.coverage.sales ? (
             <Table {...total(r.salesByStore)} cols={[
               { key: 'store', label: 'Store', left: true },
-              { key: 'units', label: 'Sales', bold: true, fmt: (v) => NUM(v as number) },
+              {
+                key: 'units',
+                label: 'Sales',
+                bold: true,
+                fmt: (v, row) => {
+                  const s = storeFilter(row.store);
+                  return S(v, { store: String(row.store) === 'All stores' ? 'All stores' : String(row.store) }, s.ok || String(row.store) === 'All stores');
+                },
+              },
               { key: 'total_spend', label: 'Total spend', fmt: (v) => USD(v as number) },
               { key: 'cost_per_sale', label: 'Cost / sale', bold: true, fmt: (v) => USD(v as number) },
               { key: 'close_rate', label: 'Close rate', fmt: (v) => PCT(v as number, 1) },

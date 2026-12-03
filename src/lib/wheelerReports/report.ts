@@ -32,6 +32,7 @@ const sum = <T>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + f(r
 
 /**
  * Scout / Media Cost lead counts are unique people, not every form fill.
+ * person_hash is Scout email_sha256 when present (same idea as unique=true).
  * Keep the earliest row per person_hash (fallback: external_id).
  */
 export function uniqueLeadsByPerson<T extends Pick<Lead, 'external_id' | 'lead_date'> & { person_hash?: string | null }>(
@@ -59,11 +60,15 @@ export function buildReport(input: ReportInput) {
   const nameOf = (id: string | null) => (id ? stores.find((s) => s.id === id)?.name ?? UNASSIGNED : UNASSIGNED);
 
   const inRange = input.leads.filter((l) => l.lead_date >= from && l.lead_date <= to);
+  // Total Leads: Scout-style unique across all sources (distinct email / person_hash).
   const leads = uniquePeople ? uniqueLeadsByPerson(inRange) : inRange;
   const ads = input.ads.filter((a) => overlapDays(a.date_from, a.date_to, from, to) > 0);
   const share = (a: AdStat) => prorate(a.date_from, a.date_to, from, to);
   const google = ads.filter((a) => a.platform === 'google');
   const meta = ads.filter((a) => a.platform === 'meta');
+  // Channel tables unique independently (Scout summary: uniques counted per grouping).
+  const channelUnique = <T extends Parameters<typeof uniqueLeadsByPerson>[0][number]>(rows: T[]) =>
+    uniquePeople ? uniqueLeadsByPerson(rows) : rows;
   // Store list for tables: RV Trader is excluded from this pool; Unassigned only when
   // remaining leads (incl. Facebook) lack a store.
   const storeLeadPool = leads.filter((l) => !isExcludedLeadSource(l));
@@ -183,7 +188,7 @@ export function buildReport(input: ReportInput) {
     return null;
   };
   const sharedGoogle = new Set(google.filter((a) => !a.store_id).map((a) => a.campaign_id));
-  const gLeads = leads.filter(isGoogleAds);
+  const gLeads = channelUnique(inRange.filter(isGoogleAds));
   const gStoreOf = (l: Lead) => {
     const ad = resolveGoogleAd(l.campaign);
     if (ad && sharedGoogle.has(ad.campaign_id)) return SHARED_LABEL;
@@ -279,7 +284,7 @@ export function buildReport(input: ReportInput) {
   ];
 
   // ----- Meta (Facebook / Instagram) -----------------------------------------
-  const fbLeads = leads.filter(isMeta);
+  const fbLeads = channelUnique(inRange.filter(isMeta));
   const metaPlatformLeads = (rows: AdStat[]) =>
     Math.round(sum(rows, (a) => (a.platform_leads ?? 0) * share(a)));
   // Prefer Scout/website Facebook leads when present. Manual Meta platform_leads

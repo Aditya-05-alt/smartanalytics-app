@@ -25,7 +25,7 @@ export default function ReportNavLink({
       onClick={(e) => {
         e.preventDefault();
         if (freeze) {
-          freeze.invalidate(['report']);
+          // Soft-nav inside the report panel — keep cache so tabs/links don't flash the loader.
           freeze.navigate(href);
         } else {
           router.push(href);

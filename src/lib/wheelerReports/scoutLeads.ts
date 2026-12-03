@@ -1,7 +1,6 @@
 // Scout RV Content API → Media Cost lead rows (A&L / al-rv-sales).
 // Stats-key responses hash PII; contact names stay empty. Email/phone never stored.
 import 'server-only';
-import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDays, dateInZone, todayInZone } from './dates';
 import { loadStores } from './data';
@@ -37,25 +36,33 @@ type ScoutLead = {
   category?: string | null;
   lead_type?: string | null;
   form_name?: string | null;
+  visitor_id?: string | null;
   customer?: {
     email_sha256?: string | null;
     phone_sha256?: string | null;
   } | null;
   store?: {
+    id?: string | null;
     name?: string | null;
     city?: string | null;
     slug?: string | null;
+    state?: string | null;
   } | null;
   attribution?: {
     source?: string | null;
+    channel?: string | null;
     lead_source?: string | null;
     lead_source_detail?: string | null;
     utm_source?: string | null;
     utm_medium?: string | null;
     utm_campaign?: string | null;
+    utm_term?: string | null;
+    utm_content?: string | null;
     click_ids?: ScoutClickIds | null;
   } | null;
   session?: {
+    traffic_source?: string | null;
+    traffic_channel?: string | null;
     utm_source?: string | null;
     utm_medium?: string | null;
     utm_campaign?: string | null;
@@ -77,9 +84,39 @@ const DEFAULT_BASE = 'https://www.scout-rv.com/api/content-api/v1/leads';
 
 function locationKeys(store: ScoutLead['store']): string[] {
   if (!store) return [];
-  return [store.name, store.city]
+  return [store.name, store.city, store.slug, store.id]
     .map((x) => (x || '').trim().toLowerCase())
     .filter(Boolean);
+}
+
+/** Scout unique=true is one row per email — keep email_sha256 as the person key. */
+export function scoutPersonHash(lead: Pick<ScoutLead, 'id' | 'visitor_id' | 'customer'>): string {
+  const email = String(lead.customer?.email_sha256 || '').trim().toLowerCase();
+  if (email) return email;
+  const phone = String(lead.customer?.phone_sha256 || '').trim().toLowerCase();
+  if (phone) return `phone:${phone}`;
+  const visitor = String(lead.visitor_id || '').trim();
+  if (visitor) return `visitor:${visitor}`;
+  return `id:${String(lead.id || '').trim()}`;
+}
+
+/** Normalize Scout attribution.source (docs) + UTM variants into Media Cost source. */
+export function scoutSourceMedium(lead: Pick<ScoutLead, 'attribution' | 'session'>): { source: string; medium: string } {
+  const attr = lead.attribution || {};
+  const sess = lead.session || {};
+  // Docs: attribution.source is the primary channel; UTMs are the original tags.
+  let source = String(attr.source || attr.lead_source || attr.utm_source || sess.traffic_source || sess.utm_source || '')
+    .trim();
+  let medium = String(attr.utm_medium || sess.utm_medium || '').trim();
+  if (!source || source.toLowerCase() === 'direct') {
+    source = '(direct)';
+    medium = '(none)';
+  }
+  const low = source.toLowerCase().replace(/\+$/, '').trim();
+  if (low === 'ig' || low === 'meta' || low === 'fb' || low.startsWith('facebook')) {
+    source = 'facebook';
+  }
+  return { source, medium: medium || '(none)' };
 }
 
 /** Map one Scout lead into the same shape as CSV import. */
@@ -111,14 +148,7 @@ export function mapScoutLead(
 
   const attr = lead.attribution || {};
   const sess = lead.session || {};
-  let source = (attr.utm_source || attr.lead_source || attr.source || sess.utm_source || '').trim();
-  let medium = (attr.utm_medium || sess.utm_medium || '').trim();
-  if (!source || source.toLowerCase() === 'direct') {
-    source = '(direct)';
-    medium = '(none)';
-  }
-  if (/^facebook/i.test(source) || source.toLowerCase() === 'ig') source = source.toLowerCase() === 'ig' ? 'ig' : 'facebook';
-  medium = medium || '(none)';
+  const { source, medium } = scoutSourceMedium(lead);
 
   let campaign = (attr.utm_campaign || sess.utm_campaign || '').trim();
   const detail = String(attr.lead_source_detail || '').split('/');
@@ -127,9 +157,6 @@ export function mapScoutLead(
   if (s === 'google' && m === 'cpc' && /^\d+$/.test(detail[2] || '')) campaign = detail[2];
   if (s === 'google' && m === 'organic' && (detail[2] || '').startsWith('google_my_business')) campaign = detail[2];
   if (!campaign && attr.click_ids?.gad_campaignid) campaign = String(attr.click_ids.gad_campaignid);
-
-  const who =
-    (lead.customer?.email_sha256 || lead.customer?.phone_sha256 || id).toLowerCase();
 
   return {
     lead: {
@@ -143,7 +170,8 @@ export function mapScoutLead(
       lead_type: (lead.lead_type || '').trim(),
       form: (lead.form_name || '').trim(),
       contact_name: '',
-      person_hash: createHash('sha256').update(who).digest('hex').slice(0, 16),
+      // Scout unique=true = distinct email; store that key (not a secondary hash).
+      person_hash: scoutPersonHash(lead),
     },
     unknownLocation,
     skippedOutside: false,
@@ -187,7 +215,8 @@ export async function fetchScoutLeads(opts: {
   pageSize?: number;
 }): Promise<{ leads: ScoutLead[]; total: number }> {
   const base = (opts.baseUrl || DEFAULT_BASE).replace(/\?.*$/, '').replace(/\/$/, '');
-  const limit = opts.pageSize ?? 250;
+  // Docs: limit up to 1000; page with next_offset.
+  const limit = opts.pageSize ?? 1000;
   const all: ScoutLead[] = [];
   let offset = 0;
   let total = 0;
@@ -199,6 +228,8 @@ export async function fetchScoutLeads(opts: {
     url.searchParams.set('to', opts.to);
     url.searchParams.set('offset', String(offset));
     url.searchParams.set('limit', String(limit));
+    // Pull every form fill; Unique in Media Cost mirrors Scout email uniqueness locally.
+    // Do not pass unique=true here — that drops form-level detail and mis-attributes channel.
 
     const res = await fetch(url.toString(), {
       headers: {

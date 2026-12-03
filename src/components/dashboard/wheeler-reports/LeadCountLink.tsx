@@ -9,9 +9,11 @@ import { FreezeNavContext } from './FreezeContext';
 export default function LeadCountLink({
   href,
   children,
+  title = 'Open details',
 }: {
   href: string | null;
   children: ReactNode;
+  title?: string;
 }) {
   const router = useRouter();
   const freeze = useContext(FreezeNavContext);
@@ -21,11 +23,11 @@ export default function LeadCountLink({
     <a
       className="wr-lead-link"
       href={href}
-      title="Open leads"
+      title={title}
       onClick={(e) => {
         e.preventDefault();
         if (freeze) {
-          freeze.invalidate(['report']);
+          // Soft-nav inside the report panel — do not clear cache / flash full-screen loader.
           freeze.navigate(href);
         } else {
           router.push(href);

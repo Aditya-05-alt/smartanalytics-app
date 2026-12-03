@@ -17,16 +17,20 @@ export const SOURCE_COLUMNS = [
 export type SourceKey = (typeof SOURCE_COLUMNS)[number]['key'];
 
 export const isGoogleAds = (l: Pick<Lead, 'source' | 'medium'>) => l.source.toLowerCase() === 'google' && l.medium.toLowerCase() === 'cpc';
-export const isMeta = (l: Pick<Lead, 'source'>) => /^facebook/i.test(l.source.trim());
+/** Facebook / Instagram / Meta website leads (Scout attribution.source). */
+export const isMeta = (l: Pick<Lead, 'source'>) => {
+  const s = l.source.toLowerCase().trim().replace(/\+$/, '');
+  return s === 'facebook' || s === 'ig' || s === 'meta' || s === 'fb' || s.startsWith('facebook');
+};
 
 export function sourceBucket(l: Pick<Lead, 'source' | 'medium' | 'campaign'>): SourceKey {
-  const s = l.source.toLowerCase().trim();
+  const s = l.source.toLowerCase().trim().replace(/\+$/, '');
   const m = l.medium.toLowerCase().trim();
   if (s === 'google' && m === 'cpc') return 'google_ads';
   if (s === 'google' && m === 'organic') return l.campaign.startsWith('google_my_business') ? 'google_business' : 'google_organic';
   if (s === '(direct)' || s === 'direct') return 'direct';
   if (s.startsWith('rvtrader')) return 'rv_trader';
-  if (s.startsWith('facebook')) return 'facebook';
+  if (s === 'facebook' || s === 'ig' || s === 'meta' || s === 'fb' || s.startsWith('facebook')) return 'facebook';
   if (s === 'bing' && m === 'cpc') return 'bing_ads';
   if (s === 'chatgpt.com' || s.includes('openai') || s.includes('perplexity')) return 'ai';
   if (m === 'organic') return 'other_search';
