@@ -66,12 +66,29 @@ function shortMonthLabel(periodLabel) {
   if (monthYear) {
     return `${monthYear[1].slice(0, 3)} ${monthYear[2]}`;
   }
-  // "May 1, 2026 – May 31, 2026" / "May 1, 2026"
-  const rangeStart = raw.match(/^([A-Za-z]{3,9})\s+\d{1,2},?\s+(\d{4})/);
-  if (rangeStart) {
-    return `${rangeStart[1].slice(0, 3)} ${rangeStart[2]}`;
+  // "Jan 1, 2026 – Nov 30, 2026" → "Jan–Nov 2026" (not just start month)
+  const rangeFull = raw.match(
+    /^([A-Za-z]{3,9})\s+\d{1,2},?\s+(\d{4})\s*[–\-]\s*([A-Za-z]{3,9})\s+\d{1,2},?\s+(\d{4})/
+  );
+  if (rangeFull) {
+    const startMon = rangeFull[1].slice(0, 3);
+    const startYear = rangeFull[2];
+    const endMon = rangeFull[3].slice(0, 3);
+    const endYear = rangeFull[4];
+    if (startMon === endMon && startYear === endYear) {
+      return `${startMon} ${startYear}`;
+    }
+    if (startYear === endYear) {
+      return `${startMon}–${endMon} ${startYear}`;
+    }
+    return `${startMon} ${startYear}–${endMon} ${endYear}`;
   }
-  return raw.length > 8 ? `${raw.slice(0, 8)}…` : raw;
+  // "May 1, 2026" (single day)
+  const singleDay = raw.match(/^([A-Za-z]{3,9})\s+\d{1,2},?\s+(\d{4})$/);
+  if (singleDay) {
+    return `${singleDay[1].slice(0, 3)} ${singleDay[2]}`;
+  }
+  return raw.length > 12 ? `${raw.slice(0, 12)}…` : raw;
 }
 
 function CompareValueCell({
