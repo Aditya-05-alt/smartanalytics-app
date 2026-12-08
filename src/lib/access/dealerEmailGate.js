@@ -2,17 +2,20 @@
  * Dealers visible only to specific emails (everyone else keeps normal access).
  * Keys: smart_hoot_config.id and/or ga4_customer_id.
  */
-const SOUTHWEST_FORD_EMAILS = [
+/** Restricted dealers: Shweta + Aditya only (same pattern as Southwest Ford). */
+const RESTRICTED_DEALER_EMAILS = [
   'shweta@brandmirchi.com',
   'aditya@brandmirchi.com',
 ];
 
 const BY_HOOT_ID = {
-  42: SOUTHWEST_FORD_EMAILS, // Southwest Ford
+  42: RESTRICTED_DEALER_EMAILS, // Southwest Ford
+  111: RESTRICTED_DEALER_EMAILS, // The RV Store of Utah
 };
 
 const BY_GA4_CLIENT_ID = {
-  '3625691103': SOUTHWEST_FORD_EMAILS, // Southwest Ford
+  '3625691103': RESTRICTED_DEALER_EMAILS, // Southwest Ford
+  '5978801601': RESTRICTED_DEALER_EMAILS, // The RV Store of Utah
 };
 
 function normEmail(email) {
