@@ -8,6 +8,7 @@ const SCOUT_DEALERS = [
   { clientId: '2728830488', name: 'A&L RV Sales' },
   { clientId: '3759117472', name: 'Clearcreek RVs TX' },
   { clientId: '2360685226', name: 'Coastal RV' },
+  { clientId: '7974781395', name: 'Cunningham Campers & RVs' },
   { clientId: '1162028739', name: "Gerzeny's RV" },
   { clientId: '5152307309', name: 'Happy Camper RV' },
   { clientId: '8841710958', name: 'Johnston RV' },

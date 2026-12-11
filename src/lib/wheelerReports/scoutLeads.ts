@@ -255,12 +255,26 @@ export async function fetchScoutLeads(opts: {
   return { leads: all, total };
 }
 
-/** Days re-pulled on each scheduled Scout sync (late leads + timezone edge). */
-export const scoutLeadsLookbackDays = () => {
-  // Keep at least a full month so Media Cost stays aligned with Scout for MTD.
-  const n = Number(process.env.SCOUT_LEADS_LOOKBACK_DAYS || '35');
-  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 90) : 35;
+/**
+ * Days re-pulled on each scheduled Scout sync (leads + sales).
+ * Daily cron uses last 5 UTC days so Meta website leads and Motility sales stay fresh.
+ */
+export const scoutDailyLookbackDays = () => {
+  const n = Number(
+    process.env.SCOUT_DAILY_LOOKBACK_DAYS || process.env.SCOUT_LEADS_LOOKBACK_DAYS || '5',
+  );
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 90) : 5;
 };
+
+/** @deprecated use scoutDailyLookbackDays */
+export const scoutLeadsLookbackDays = scoutDailyLookbackDays;
+
+/** UTC date window for A&L daily Scout sync (inclusive). */
+export function scoutDailyRange(lookbackDays = scoutDailyLookbackDays()): { from: string; to: string } {
+  const to = new Date().toISOString().slice(0, 10);
+  const days = Math.max(1, lookbackDays);
+  return { from: addDays(to, -(days - 1)), to };
+}
 
 /**
  * Upsert Scout website leads for one Media Cost client (A&L only).
@@ -282,7 +296,7 @@ export async function syncScoutLeadsForClient(
   const to =
     range?.to ??
     (client.slug === SCOUT_AL_SLUG ? new Date().toISOString().slice(0, 10) : todayInZone(client.timezone));
-  const from = range?.from ?? addDays(to, -(scoutLeadsLookbackDays() - 1));
+  const from = range?.from ?? addDays(to, -(scoutDailyLookbackDays() - 1));
 
   try {
     const stores = await loadStores(sb, client.id);

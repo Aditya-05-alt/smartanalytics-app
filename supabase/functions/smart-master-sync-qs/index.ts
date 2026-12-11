@@ -24,6 +24,7 @@ type BuildResult = {
   outOfBudget: boolean;
   /** First day not yet built when outOfBudget. */
   nextDay: string | null;
+  skipped: number;
 };
 
 class DayBuildError extends Error {
@@ -47,6 +48,52 @@ function sumBuildRows(data: unknown) {
   };
 }
 
+function isTimeoutError(message: string): boolean {
+  return /timeout|timed out|canceling statement|57014/i.test(message);
+}
+
+/** Rebuild when final is missing, or page day_complete finished after the latest final row. */
+async function needsFinalRebuild(
+  supabase: SupabaseClient,
+  clientId: string,
+  day: string,
+): Promise<boolean> {
+  const { data: dc, error: dcErr } = await supabase
+    .from("smart_ga4_day_complete")
+    .select("completed_at")
+    .eq("client_id", clientId)
+    .eq("report_date", day)
+    .maybeSingle();
+  if (dcErr) throw new Error(`day_complete lookup: ${dcErr.message}`);
+  if (!dc?.completed_at) return false;
+
+  const { data: finals, error: finErr } = await supabase
+    .from("smart_final_data")
+    .select("created_at")
+    .eq("client_id", clientId)
+    .eq("report_date", day)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (finErr) throw new Error(`final lookup: ${finErr.message}`);
+  const latestFinal = finals?.[0]?.created_at as string | undefined;
+  if (!latestFinal) return true;
+  return new Date(dc.completed_at).getTime() > new Date(latestFinal).getTime();
+}
+
+async function dayHasFinal(
+  supabase: SupabaseClient,
+  clientId: string,
+  day: string,
+): Promise<boolean> {
+  const { count, error } = await supabase
+    .from("smart_final_data")
+    .select("id", { count: "exact", head: true })
+    .eq("client_id", clientId)
+    .eq("report_date", day);
+  if (error) throw new Error(`final count: ${error.message}`);
+  return (count ?? 0) > 0;
+}
+
 /** QS builds run one day per call: a 7-day Destination Cycle build exceeds the gateway timeout. */
 async function buildDealerPerDay(
   supabase: SupabaseClient,
@@ -54,8 +101,16 @@ async function buildDealerPerDay(
   daysBack: number,
   deadline: number,
   resumeDay: string | null = null,
+  skipFresh = false,
 ): Promise<BuildResult> {
-  const result: BuildResult = { rows: 0, vdp: 0, accountName: null, outOfBudget: false, nextDay: null };
+  const result: BuildResult = {
+    rows: 0,
+    vdp: 0,
+    accountName: null,
+    outOfBudget: false,
+    nextDay: null,
+    skipped: 0,
+  };
   for (let offset = -daysBack; offset <= 0; offset++) {
     const day = utcDay(offset);
     if (resumeDay && day < resumeDay) continue;
@@ -64,13 +119,26 @@ async function buildDealerPerDay(
       result.nextDay = day;
       return result;
     }
+    if (skipFresh && !(await needsFinalRebuild(supabase, clientId, day))) {
+      result.skipped += 1;
+      console.log(`  ⏭️ [${clientId}] ${day} final already fresh — skip`);
+      continue;
+    }
     const { data, error } = await supabase.rpc(RPC, {
       p_client_id: clientId,
       p_days_back: null,
       p_date_from: day,
       p_date_to: day,
     });
-    if (error) throw new DayBuildError(day, error.message);
+    if (error) {
+      // Gateway often times out after Postgres already wrote final for heavy QS days.
+      if (skipFresh && isTimeoutError(error.message) && (await dayHasFinal(supabase, clientId, day))) {
+        result.skipped += 1;
+        console.log(`  ⚠️ [${clientId}] ${day} timed out but final exists — advance`);
+        continue;
+      }
+      throw new DayBuildError(day, error.message);
+    }
     const dayTotals = sumBuildRows(data);
     result.rows += dayTotals.rows;
     result.vdp += dayTotals.vdp;
@@ -145,14 +213,25 @@ serve(async (req) => {
         });
         if (filtErr) throw new Error(`apply_vdp_filtration: ${filtErr.message}`);
       }
-      const built = await buildDealerPerDay(supabase, onlyClientId, daysBack, Number.POSITIVE_INFINITY);
-      console.log(`  ✅ ${built.accountName ?? onlyClientId} | ${built.rows} rows | matched ${built.vdp}`);
+      const skipFresh = body?.skip_fresh === true;
+      const built = await buildDealerPerDay(
+        supabase,
+        onlyClientId,
+        daysBack,
+        Number.POSITIVE_INFINITY,
+        null,
+        skipFresh,
+      );
+      console.log(
+        `  ✅ ${built.accountName ?? onlyClientId} | ${built.rows} rows | matched ${built.vdp} | skipped ${built.skipped}`,
+      );
       return json({
         success: true,
         rpc: RPC,
         days_back: daysBack,
         totalRows: built.rows,
         totalVdpTrue: built.vdp,
+        skipped: built.skipped,
       }, 200);
     }
 
@@ -181,7 +260,16 @@ serve(async (req) => {
 
       try {
         const retagged = await ensureTagged(supabase, clientId);
-        const built = await buildDealerPerDay(supabase, clientId, daysBack, deadline, resumeDay);
+        // Cron skips days whose final is already newer than page sync — avoids
+        // re-hitting gateway timeouts on heavy Jay's / Destination Cycle days.
+        const built = await buildDealerPerDay(
+          supabase,
+          clientId,
+          daysBack,
+          deadline,
+          resumeDay,
+          true,
+        );
 
         if (built.outOfBudget) {
           await supabase.rpc("finish_step3_dealer", {
@@ -203,9 +291,15 @@ serve(async (req) => {
         });
         totalRows += built.rows;
         console.log(
-          `  ✅ ${built.accountName ?? clientId} | ${built.rows} rows | matched ${built.vdp}${retagged ? " +retag" : ""} | ${((Date.now() - t0) / 1000).toFixed(1)}s`,
+          `  ✅ ${built.accountName ?? clientId} | ${built.rows} rows | matched ${built.vdp}${retagged ? " +retag" : ""} | skipped ${built.skipped} | ${((Date.now() - t0) / 1000).toFixed(1)}s`,
         );
-        processed.push({ client_id: clientId, status: "done", rows: built.rows, attempt });
+        processed.push({
+          client_id: clientId,
+          status: "done",
+          rows: built.rows,
+          skipped: built.skipped,
+          attempt,
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         await supabase.rpc("finish_step3_dealer", {

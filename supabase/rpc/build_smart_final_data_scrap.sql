@@ -1,48 +1,11 @@
--- Scrap Step 3 — independent of Hoot / QS.
--- Fast path: dealer-scoped scrap (+ optional same-dealer hoot) inventory,
--- path equality / VIN / Dealer Spike id= / MNG Pro Tech /units/info/{10-digit}
--- / DX1 listing UUID (seo path vs /dx1inventory/{uuid})
--- (no full-table LIKE over 77k rows).
--- Includes inv_custom_type (Destination Cycle / smart_final_data column).
-
-CREATE OR REPLACE FUNCTION public.extract_mng_unit_id_from_page_path(p_page_path text)
-RETURNS text
-LANGUAGE sql
-IMMUTABLE
-AS $$
-  SELECT (regexp_match(lower(btrim(COALESCE(p_page_path, ''))), '/units/info/([0-9]{10})'))[1];
-$$;
-
-CREATE OR REPLACE FUNCTION public.extract_dx1_listing_id_from_page_path(p_page_path text)
-RETURNS text
-LANGUAGE sql
-IMMUTABLE
-AS $$
-  SELECT lower((regexp_match(
-    lower(btrim(COALESCE(p_page_path, ''))),
-    '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})g?'
-  ))[1]);
-$$;
-
-CREATE OR REPLACE FUNCTION public.build_smart_final_data_scrap(
-  p_client_id text DEFAULT NULL,
-  p_days_back integer DEFAULT NULL,
-  p_date_from date DEFAULT NULL,
-  p_date_to date DEFAULT NULL
-)
-RETURNS TABLE (
-  client_id text,
-  account_name text,
-  cms text,
-  out_total_rows bigint,
-  out_vdp_true_rows bigint
-)
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-SET lock_timeout = '120s'
-SET statement_timeout = '180s'
-AS $$
+CREATE OR REPLACE FUNCTION public.build_smart_final_data_scrap(p_client_id text DEFAULT NULL::text, p_days_back integer DEFAULT NULL::integer, p_date_from date DEFAULT NULL::date, p_date_to date DEFAULT NULL::date)
+ RETURNS TABLE(client_id text, account_name text, cms text, out_total_rows bigint, out_vdp_true_rows bigint)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+ SET lock_timeout TO '120s'
+ SET statement_timeout TO '180s'
+AS $function$
 BEGIN
   IF p_client_id IS NULL OR btrim(p_client_id) = '' THEN
     RAISE EXCEPTION 'build_smart_final_data_scrap requires p_client_id (per-dealer only)';
@@ -100,34 +63,19 @@ BEGIN
       AND i.customer_name IS NOT NULL
       AND btrim(i.customer_name) <> ''
   ),
-  ga4_unique AS (
+  ga4_rows AS (
     SELECT
-      g.client_id,
-      MAX(g.ga4_property_id)               AS ga4_property_id,
-      MAX(g.account_name)                  AS account_name,
-      g.report_date,
-      -- Prefer pathname+query (page_path_q_s) so Dealer Spike default.asp?id=… stay distinct
-      public.ga4_effective_page_path(g.page_path, g.page_path_q_s) AS page_path,
-      lower(btrim(public.ga4_effective_page_path(g.page_path, g.page_path_q_s))) AS path_key,
-      public.extract_vin_from_text(
-        public.ga4_effective_page_path(g.page_path, g.page_path_q_s)
-      ) AS path_vin,
-      public.extract_dealer_spike_listing_id_from_page_path(
-        public.ga4_effective_page_path(g.page_path, g.page_path_q_s)
-      ) AS spike_id,
-      public.extract_mng_unit_id_from_page_path(
-        public.ga4_effective_page_path(g.page_path, g.page_path_q_s)
-      ) AS mng_unit_id,
-      public.extract_dx1_listing_id_from_page_path(
-        public.ga4_effective_page_path(g.page_path, g.page_path_q_s)
-      ) AS dx1_id,
-      MAX(g.page_location)                 AS page_location,
-      MAX(g.page_title)                    AS page_title,
-      MAX(g.ga4_page_type)                 AS ga4_page_type,
-      COALESCE(SUM(g.views), 0)::INT       AS views,
-      COALESCE(SUM(g.total_users), 0)::INT AS total_users,
-      COALESCE(SUM(g.sessions), 0)::INT    AS sessions,
-      COALESCE(SUM(g.new_users), 0)::INT   AS new_users
+      g.*,
+      -- Prefer pathname+query (page_path_q_s) so Dealer Spike default.asp?id=… stay distinct.
+      -- Dealer Spike /--xInventoryDetail rows without a query string carry the unit id only in page_location.
+      COALESCE(
+        NULLIF(TRIM(g.page_path_q_s), ''),
+        CASE
+          WHEN g.page_path ~* 'xInventoryDetail' AND g.page_location ~* '[?&]id=\d+'
+            THEN btrim(g.page_path) || '?id=' || (regexp_match(g.page_location, '[?&]id=(\d+)', 'i'))[1]
+        END,
+        NULLIF(TRIM(g.page_path), '')
+      ) AS eff_path
     FROM public.smart_ga4_page_data g
     WHERE g.vdp_conditions = TRUE
       AND g.client_id = trim(p_client_id)
@@ -138,10 +86,31 @@ BEGIN
         OR p_days_back IS NULL
         OR g.report_date >= CURRENT_DATE - p_days_back
       )
+  ),
+  ga4_unique AS (
+    SELECT
+      g.client_id,
+      MAX(g.ga4_property_id)               AS ga4_property_id,
+      MAX(g.account_name)                  AS account_name,
+      g.report_date,
+      g.eff_path AS page_path,
+      lower(btrim(g.eff_path)) AS path_key,
+      public.extract_vin_from_text(g.eff_path) AS path_vin,
+      public.extract_dealer_spike_listing_id_from_page_path(g.eff_path) AS spike_id,
+      public.extract_mng_unit_id_from_page_path(g.eff_path) AS mng_unit_id,
+      public.extract_dx1_listing_id_from_page_path(g.eff_path) AS dx1_id,
+      MAX(g.page_location)                 AS page_location,
+      MAX(g.page_title)                    AS page_title,
+      MAX(g.ga4_page_type)                 AS ga4_page_type,
+      COALESCE(SUM(g.views), 0)::INT       AS views,
+      COALESCE(SUM(g.total_users), 0)::INT AS total_users,
+      COALESCE(SUM(g.sessions), 0)::INT    AS sessions,
+      COALESCE(SUM(g.new_users), 0)::INT   AS new_users
+    FROM ga4_rows g
     GROUP BY
       g.client_id,
       g.report_date,
-      public.ga4_effective_page_path(g.page_path, g.page_path_q_s)
+      g.eff_path
   ),
   scrap_inv AS (
     SELECT DISTINCT ON (
@@ -175,6 +144,7 @@ BEGIN
       i.first_seen,
       i.last_seen,
       NULL::jsonb AS raw_data,
+      public.extract_dealer_spike_listing_id_from_page_path(i.url) AS spike_id,
       1 AS match_priority
     FROM public.smart_scrap_inventory i
     WHERE i.url IS NOT NULL
@@ -220,6 +190,7 @@ BEGIN
       i.first_seen,
       i.last_seen,
       i.raw_data,
+      public.extract_dealer_spike_listing_id_from_page_path(i.url::text) AS spike_id,
       2 AS match_priority
     FROM public.smart_hoot_inventory i
     WHERE i.url IS NOT NULL
@@ -308,7 +279,7 @@ BEGIN
             AND x.customer_name_key = LOWER(TRIM(c.customer_name))
           )
         )
-        AND x.url_lower LIKE '%id=' || u.spike_id || '%'
+        AND (x.spike_id = u.spike_id OR x.url_lower LIKE '%id=' || u.spike_id || '%')
       ORDER BY x.match_priority ASC
       LIMIT 1
     ) by_spike ON TRUE
@@ -449,13 +420,8 @@ BEGIN
   GROUP BY s.client_id, s.account_name, s.cms
   ORDER BY s.account_name;
 END;
-$$;
+$function$;
 
-COMMENT ON FUNCTION public.build_smart_final_data_scrap(text, integer, date, date) IS
-  'Scrap Step 3 only — dealer-scoped fast match (path/VIN/Dealer Spike/MNG unit id/DX1 UUID). Independent of Hoot/QS.';
-
-COMMENT ON FUNCTION public.extract_mng_unit_id_from_page_path(text) IS
-  'Extract 10-digit MNG Pro Tech unit id from /units/info/{id} paths.';
-
-GRANT EXECUTE ON FUNCTION public.build_smart_final_data_scrap(text, integer, date, date)
-  TO service_role;
+UPDATE public.smart_vdp_logic
+SET scrap_link = 'on', updated_at = now()
+WHERE dealer_id IN ('5712913774', '4568026047', '7084352568', '2505143058');

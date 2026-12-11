@@ -236,6 +236,8 @@ export default function EventTracking() {
   const [zeroFormsOnly, setZeroFormsOnly] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailsChannel, setDetailsChannel] = useState('');
+  /** Common form types expanded in the "Form events by type" dropdown list. */
+  const [expandedTypes, setExpandedTypes] = useState(() => new Set());
   const [dealerData, setDealerData] = useState([]);
   const [dealerTableMetrics, setDealerTableMetrics] = useState({});
   const [dataLoading, setDataLoading] = useState(true);
@@ -675,7 +677,10 @@ export default function EventTracking() {
               <button
                 type="button"
                 className={styles.closeButton}
-                onClick={() => setDetailsOpen(false)}
+                onClick={() => {
+                  setDetailsOpen(false);
+                  setExpandedTypes(new Set());
+                }}
               >
                 Close
               </button>
@@ -693,27 +698,54 @@ export default function EventTracking() {
                 {EVENT_TYPES.filter((type) => !eventType || eventType === type)
                   .map((type) => {
                     const values = detailsData[type];
+                    const childForms = detailForms[type] || [];
+                    const hasChildren = childForms.length > 0;
+                    const isOpen = expandedTypes.has(type);
                     return (
                       <Fragment key={type}>
-                        <tr>
-                          <th scope="row" className={styles.rowLabel}><code>{type}</code></th>
+                        <tr
+                          className={`${styles.typeRow} ${hasChildren ? styles.typeRowToggle : ''} ${isOpen ? styles.typeRowOpen : ''}`}
+                        >
+                          <th scope="row" className={styles.rowLabel}>
+                            {hasChildren ? (
+                              <button
+                                type="button"
+                                className={styles.typeToggle}
+                                aria-expanded={isOpen}
+                                onClick={() =>
+                                  setExpandedTypes((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(type)) next.delete(type);
+                                    else next.add(type);
+                                    return next;
+                                  })
+                                }
+                              >
+                                <span className={styles.typeArrow} aria-hidden="true" />
+                                <code>{type}</code>
+                              </button>
+                            ) : (
+                              <code>{type}</code>
+                            )}
+                          </th>
                           <td className={styles.currentCell}>{formatNumber(values[0])}</td>
                         </tr>
-                        {(detailForms[type] || []).map(({ form, count, dealers: formDealers }) => (
-                          <tr key={form} className={styles.formRow}>
-                            <th scope="row" className={styles.rowLabel}>
-                              <code>{form}</code>
-                              {!dealerName && (
-                                <span className={styles.formDealers}>
-                                  {formDealers.size === 1
-                                    ? [...formDealers][0]
-                                    : `${formDealers.size} dealers`}
-                                </span>
-                              )}
-                            </th>
-                            <td>{formatNumber(count)}</td>
-                          </tr>
-                        ))}
+                        {isOpen &&
+                          childForms.map(({ form, count, dealers: formDealers }) => (
+                            <tr key={form} className={styles.formRow}>
+                              <th scope="row" className={styles.rowLabel}>
+                                <code>{form}</code>
+                                {!dealerName && (
+                                  <span className={styles.formDealers}>
+                                    {formDealers.size === 1
+                                      ? [...formDealers][0]
+                                      : `${formDealers.size} dealers`}
+                                  </span>
+                                )}
+                              </th>
+                              <td>{formatNumber(count)}</td>
+                            </tr>
+                          ))}
                       </Fragment>
                     );
                   })}

@@ -49,19 +49,26 @@ export async function GET(request) {
       const started = Date.now();
       const params = { p_client_id: clientId, p_from: from, p_to: to, ...chunkOpts.extraParams };
       const { data: rows, error } = await supabase.rpc('get_ga4_overview_summary', params);
-      if (!error) {
+      const summaryRows = rows || [];
+      const summaryViews = summaryRows.reduce((sum, r) => sum + (Number(r.views) || 0), 0);
+      // Empty stamp (day_state present, overview_daily missing) → fall back to raw.
+      if (!error && (summaryRows.length > 0 || summaryViews > 0)) {
         const { data: userTotalsRows } = await supabase.rpc('get_ga4_user_totals', {
           p_client_id: clientId,
           p_from: from,
           p_to: to,
         });
         return NextResponse.json({
-          rows: rows || [],
+          rows: summaryRows,
           userTotalsRows: userTotalsRows || [],
           meta: { source: 'ga4-summary', ms: Date.now() - started, propertyId: parsePropertyId(searchParams) },
         });
       }
-      console.warn('[overview] summary path failed, using chunked RPC:', error.message);
+      if (error) {
+        console.warn('[overview] summary path failed, using chunked RPC:', error.message);
+      } else {
+        console.warn('[overview] summary returned no rows, using chunked RPC');
+      }
     }
 
     const rows = await rpcByDateChunks(supabase, 'get_ga4_overview', chunkOpts);

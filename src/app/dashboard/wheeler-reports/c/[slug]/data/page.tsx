@@ -124,29 +124,29 @@ export default async function DataPage({ params, searchParams }: { params: Promi
           </Card>
 
           {slug === SCOUT_AL_SLUG && (
-            <Card id="scout-api" title="Sync Scout website leads (API)" sub="A&L only · runs with the daily Media Cost cron">
+            <Card id="scout-api" title="Sync Scout website leads (API)" sub="A&L only · daily cron · last 5 UTC days + email">
               <div className="body">
                 <p className="note">
                   Scout API: {scoutReady
-                    ? <span className="msg-ok">connected · daily cron refreshes the last 14 days</span>
+                    ? <span className="msg-ok">connected · daily cron refreshes the last 5 UTC days (Meta / Facebook website leads included)</span>
                     : <span className="msg-warn">SCOUT_RV_API_KEY missing on the server</span>}.
-                  {' '}Pulls real website leads (Google CPC, organic, direct, Facebook, etc.). Facebook website leads and form columns always come from Scout when present; Meta sync supplies spend only.
+                  {' '}Pulls real website leads (Google CPC, organic, direct, Facebook, etc.). Facebook website leads always come from Scout; Meta spend comes from the Wheeler warehouse on the same cron. Admins get a status email after each run.
                 </p>
                 <ActionForm action={syncScoutLeads.bind(null, slug)} submit="Sync Scout leads now">
                   <label className="field"><span>From</span><input type="date" name="from" defaultValue={scoutMonthStart} required /></label>
                   <label className="field"><span>To</span><input type="date" name="to" defaultValue={scoutToday} required /></label>
                 </ActionForm>
-                <p className="note">Manual sync for any range. Scheduled job uses the same API. Upserts by Scout Lead ID; GA4 synthetic leads for those dates are removed. Stats API key does not include contact names.</p>
+                <p className="note">Manual sync for any range. Scheduled job uses the same API for the last 5 days. Upserts by Scout Lead ID; non-Scout rows in that window are removed. Stats API key does not include contact names.</p>
               </div>
             </Card>
           )}
 
           {slug === SCOUT_AL_SLUG && (
-            <Card id="scout-sales" title="Sync Scout sales (Motility deals)" sub="A&L only · same numbers Anne reconciles to">
+            <Card id="scout-sales" title="Sync Scout sales (Motility deals)" sub="A&L only · daily cron · last 5 UTC days + email">
               <div className="body">
                 <p className="note">
                   Pulls sold units from Scout <code>/sales</code> (Motility deals file) into Media Cost sales by store and sold date.
-                  Replaces any prior sales rows in the selected range.
+                  Replaces any prior sales rows in the selected range. Daily cron uses the same 5-day window as Scout leads and includes both in the status email.
                 </p>
                 <ActionForm action={syncScoutSales.bind(null, slug)} submit="Sync Scout sales now">
                   <label className="field"><span>From</span><input type="date" name="from" defaultValue={scoutMonthStart} required /></label>

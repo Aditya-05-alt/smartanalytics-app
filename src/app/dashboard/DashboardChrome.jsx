@@ -17,18 +17,18 @@ import {
 function DashboardContent({ children }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { access, accessLoading } = useClient();
+  const { access, accessLoading, userEmail } = useClient();
   const isAdminRoute = pathname?.startsWith('/dashboard/admin');
   const reportKey = isAdminRoute ? null : reportKeyFromPathname(pathname);
   const denied =
     !isAdminRoute &&
     !accessLoading &&
     reportKey &&
-    !canAccessReport(access, reportKey);
+    !canAccessReport(access, reportKey, userEmail);
 
   useEffect(() => {
-    if (denied) router.replace(firstAllowedReportHref(access));
-  }, [access, denied, router]);
+    if (denied) router.replace(firstAllowedReportHref(access, userEmail));
+  }, [access, denied, router, userEmail]);
 
   return (
     <>

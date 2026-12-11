@@ -56,7 +56,8 @@
 .eventLink:focus-visible,
 .rowButton:focus-visible,
 .backButton:focus-visible,
-.closeButton:focus-visible {
+.closeButton:focus-visible,
+.typeToggle:focus-visible {
   outline: 2px solid var(--acc);
   outline-offset: 2px;
 }
@@ -417,6 +418,41 @@
   color: var(--acc);
 }
 
+.typeToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.typeToggle:hover code,
+.typeRowToggle:hover .typeArrow {
+  color: var(--acc);
+}
+
+.typeArrow {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid var(--t3);
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+
+.typeRowOpen .typeArrow {
+  transform: rotate(90deg);
+  border-left-color: var(--acc);
+}
+
 .formRow th,
 .formRow td {
   color: var(--t2);
@@ -426,11 +462,6 @@
 
 .formRow .rowLabel {
   padding-left: 28px;
-}
-
-.formRow code::before {
-  content: '+ ';
-  color: var(--t3);
 }
 
 .formDealers {

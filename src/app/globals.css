@@ -5374,6 +5374,25 @@ button.adc-dealer-link {
   align-items: stretch;
   gap: .5rem;
   overflow: visible;
+  min-height: 260px;
+}
+.kpi-chart-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  padding: 1.25rem 1rem;
+  text-align: center;
+  font-size: 13px;
+  color: var(--t3);
+  border: 1px dashed var(--bd);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.kpi-inline-date--muted {
+  color: transparent;
+  user-select: none;
 }
 .kpi-big-y {
   width: 44px;

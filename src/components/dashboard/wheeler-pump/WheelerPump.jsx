@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import FilterDropdown from '../FilterDropdown';
 import { monthKey, periodModel, r12Key } from '@/lib/wheelerPump/calc';
-import { addClient, loadClientData, loadClients, loadMemberships } from '@/lib/wheelerPump/data';
+import { addClient, loadClientData, loadClients, loadMemberships, updateClientLocations } from '@/lib/wheelerPump/data';
 import { NotesSheet } from './NotesSheet';
 import { Card, cx, DashCtx } from './ui';
 import Overview from './tabs/Overview';
@@ -96,6 +96,62 @@ function AddClientCard({ onAdded }) {
   );
 }
 
+/** Edit store locations for the open client (admin). */
+function EditLocationsCard({ client, onSaved }) {
+  const [stores, setStores] = useState((client.locations ?? []).join(', '));
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    setStores((client.locations ?? []).join(', '));
+    setErr('');
+  }, [client.id, client.locations]);
+
+  const save = async () => {
+    const locations = stores.split(',').map((s) => s.trim()).filter(Boolean);
+    if (!locations.length) {
+      setErr('Enter at least one store location.');
+      return;
+    }
+    setSaving(true);
+    setErr('');
+    try {
+      await updateClientLocations(client.id, locations);
+      await onSaved(locations);
+    } catch (error) {
+      setErr(error.message);
+    }
+    setSaving(false);
+  };
+
+  return (
+    <Card
+      className={cx('addClient')}
+      title="Edit locations"
+      sub={`Update stores for ${client.name}. Comma-separated — add or remove as needed.`}
+    >
+      <div className={cx('formgrid')} style={{ gridTemplateColumns: '1fr' }}>
+        <div className={cx('field')}>
+          <label htmlFor="wpEditStores">Stores (comma separated)</label>
+          <input
+            id="wpEditStores"
+            type="text"
+            value={stores}
+            onChange={(e) => setStores(e.target.value)}
+            placeholder="Athens, Corsicana, New Store"
+          />
+        </div>
+      </div>
+      <div className={cx('actions')}>
+        <button className={cx('btn', 'primary')} type="button" disabled={saving} onClick={save}>
+          {saving ? 'Saving…' : 'Save locations'}
+        </button>
+        {err && <span className={cx('status', 'err')}>{err}</span>}
+      </div>
+    </Card>
+  );
+}
+
 export default function WheelerPump() {
   const [memberships, setMemberships] = useState([]);
   const [clients, setClients] = useState(null);
@@ -112,6 +168,7 @@ export default function WheelerPump() {
   const [sheet, setSheet] = useState(null);
   const [toastMsg, setToast] = useState('');
   const [showAddClient, setShowAddClient] = useState(false);
+  const [showEditLocations, setShowEditLocations] = useState(false);
 
   const isAdmin = memberships.some((m) => m.role === 'wheeler_admin');
   const isWheeler = isAdmin || memberships.some((m) => m.role === 'wheeler');
@@ -156,6 +213,7 @@ export default function WheelerPump() {
 
   useEffect(() => {
     setData(null);
+    setShowEditLocations(false);
     if (!clientId) return undefined;
     let cancelled = false;
     setDataLoading(true);
@@ -398,12 +456,39 @@ export default function WheelerPump() {
             </div>
             <div className={cx('headActions')}>
               {client && (clients?.length ?? 0) > 1 && (
-                <button className={cx('btn')} type="button" onClick={() => { setClientId(''); setShowAddClient(false); }}>
+                <button
+                  className={cx('btn')}
+                  type="button"
+                  onClick={() => {
+                    setClientId('');
+                    setShowAddClient(false);
+                    setShowEditLocations(false);
+                  }}
+                >
                   ← All clients
                 </button>
               )}
+              {isAdmin && client && (
+                <button
+                  className={cx('btn')}
+                  type="button"
+                  onClick={() => {
+                    setShowEditLocations((open) => !open);
+                    setShowAddClient(false);
+                  }}
+                >
+                  {showEditLocations ? 'Close' : 'Edit locations'}
+                </button>
+              )}
               {isAdmin && !onHome && (
-                <button className={cx('btn')} type="button" onClick={() => setShowAddClient((open) => !open)}>
+                <button
+                  className={cx('btn')}
+                  type="button"
+                  onClick={() => {
+                    setShowAddClient((open) => !open);
+                    setShowEditLocations(false);
+                  }}
+                >
                   {showAddClient ? 'Close' : '+ Add client'}
                 </button>
               )}
@@ -415,6 +500,17 @@ export default function WheelerPump() {
                 await refreshClients(name);
                 setShowAddClient(false);
                 setToast(`Added ${name}`);
+              }}
+            />
+          )}
+          {isAdmin && showEditLocations && client && (
+            <EditLocationsCard
+              client={client}
+              onSaved={async (locations) => {
+                await refreshClients();
+                setLoc('All');
+                setShowEditLocations(false);
+                setToast(`Updated locations (${locations.length})`);
               }}
             />
           )}

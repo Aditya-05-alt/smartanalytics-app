@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDays, todayInZone } from './dates';
 import { loadStores } from './data';
 import { env } from './env';
-import { SCOUT_AL_SLUG, SCOUT_AL_TENANT } from './scoutLeads';
+import { SCOUT_AL_SLUG, SCOUT_AL_TENANT, scoutDailyLookbackDays } from './scoutLeads';
 import { logRun } from './sync';
 import type { Client, Store } from './types';
 
@@ -205,7 +205,8 @@ export async function syncScoutSalesForClient(
   const to =
     range?.to ??
     (client.slug === SCOUT_AL_SLUG ? new Date().toISOString().slice(0, 10) : todayInZone(client.timezone));
-  const from = range?.from ?? monthStart(addDays(to, -62));
+  // Default matches daily cron (last N UTC days). Manual Data page always passes dates.
+  const from = range?.from ?? addDays(to, -(scoutDailyLookbackDays() - 1));
 
   try {
     const stores = await loadStores(sb, client.id);

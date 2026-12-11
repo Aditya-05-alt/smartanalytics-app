@@ -9,11 +9,13 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@office-kit/pptx": "^0.30.0",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.4",
     "chart.js": "^4.5.1",
     "exceljs": "^4.4.0",
     "google-auth-library": "^10.6.2",
+    "jszip": "^3.10.2",
     "next": "^15.5.18",
     "papaparse": "^5.7.1",
     "postgres": "^4.1.1",

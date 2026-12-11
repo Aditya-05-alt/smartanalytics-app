@@ -10,10 +10,20 @@ export const REPORT_OPTIONS = [
   { key: 'vdp-change', label: 'VDP Change', href: '/dashboard/vdp-change' },
   { key: 'wheeler-pump', label: 'Pump In / Pump Out', href: '/dashboard/wheeler-pump' },
   { key: 'wheeler-reports', label: 'Media Cost', href: '/dashboard/wheeler-reports' },
+  {
+    key: 'report-generation',
+    label: 'Report Generation',
+    href: '/dashboard/report-generation',
+  },
   // { key: 'health', label: 'Portfolio Health', href: '/dashboard/health' },
   // { key: 'attribution', label: 'Attribution', href: '/dashboard/attribution' },
   // { key: 'local', label: 'Local Intel', href: '/dashboard/local' },
 ];
+
+/** Hard allowlist for Report Generation (PowerPoint wiring). Expand later. */
+export const REPORT_GENERATION_EMAILS = Object.freeze([
+  'aditya@brandmirchi.com',
+]);
 
 /** Not included in Admin / All reports. Only an explicit grant shows these. */
 export const EXPLICIT_REPORT_KEYS = new Set([
@@ -25,6 +35,8 @@ export const EXPLICIT_REPORT_KEYS = new Set([
   'wheeler-pump',
   // Media Cost — only accounts with an explicit grant (aditya + media test users).
   'wheeler-reports',
+  // Report Generation — Aditya-only for now (also email-gated).
+  'report-generation',
 ]);
 
 export const DEFAULT_ACCESS = Object.freeze({
@@ -66,7 +78,17 @@ export function normalizeAccess(row) {
   };
 }
 
-export function canAccessReport(access, key) {
+export function canAccessReport(access, key, email = '') {
+  if (key === 'report-generation') {
+    const allowedEmail = REPORT_GENERATION_EMAILS.includes(
+      String(email || '')
+        .trim()
+        .toLowerCase()
+    );
+    return (
+      allowedEmail && Boolean(access?.reportKeys?.includes('report-generation'))
+    );
+  }
   if (EXPLICIT_REPORT_KEYS.has(key)) {
     return Boolean(access?.reportKeys?.includes(key));
   }
@@ -82,9 +104,10 @@ export function reportKeyFromPathname(pathname) {
   return match?.key || null;
 }
 
-export function firstAllowedReportHref(access) {
+export function firstAllowedReportHref(access, email = '') {
   return (
-    REPORT_OPTIONS.find((report) => canAccessReport(access, report.key))?.href ||
-    '/login'
+    REPORT_OPTIONS.find((report) =>
+      canAccessReport(access, report.key, email)
+    )?.href || '/login'
   );
 }

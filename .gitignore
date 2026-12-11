@@ -99,6 +99,9 @@ test.txt
 # Local data exports / one-off sheets (keep out of git)
 /exports/
 
+# Generated Report Generation PPTX fills + cached Drive templates
+/storage/report-generation/
+
 # Design mockups
 *Mockup*.html
 

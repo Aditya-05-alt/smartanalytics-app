@@ -11,11 +11,13 @@ const RESTRICTED_DEALER_EMAILS = [
 const BY_HOOT_ID = {
   42: RESTRICTED_DEALER_EMAILS, // Southwest Ford
   111: RESTRICTED_DEALER_EMAILS, // The RV Store of Utah
+  50: RESTRICTED_DEALER_EMAILS, // United Motorsports of Lexington
 };
 
 const BY_GA4_CLIENT_ID = {
   '3625691103': RESTRICTED_DEALER_EMAILS, // Southwest Ford
   '5978801601': RESTRICTED_DEALER_EMAILS, // The RV Store of Utah
+  '5232980684': RESTRICTED_DEALER_EMAILS, // United Motorsports of Lexington
 };
 
 function normEmail(email) {

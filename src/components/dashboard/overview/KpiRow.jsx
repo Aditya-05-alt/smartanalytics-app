@@ -103,6 +103,22 @@ function buildPairedSeries(dateList, series, compareDateList, compareSeries) {
 
 const DENSE_CHART_DAY_THRESHOLD = 16;
 
+/** Evenly spaced X-axis indices for long month ranges (always includes first + last). */
+function pickTickIndices(n, desired = 8) {
+  if (n <= 0) return new Set();
+  if (n <= desired) return new Set(Array.from({ length: n }, (_, i) => i));
+  const step = (n - 1) / (desired - 1);
+  const set = new Set();
+  for (let i = 0; i < desired; i++) set.add(Math.round(i * step));
+  return set;
+}
+
+function barHeight(value, max, plotH = 200) {
+  const v = Number(value) || 0;
+  if (v <= 0 || max <= 0) return 0;
+  return Math.max(2, Math.round((v / max) * plotH));
+}
+
 export default function KpiRow() {
   const { client } = useClient();
   const {
@@ -197,6 +213,10 @@ function KpiRowChart({
   const chartSeries = compareEnabled ? pairedSeries : displaySeries;
   const isDenseChart = chartSeries.length >= DENSE_CHART_DAY_THRESHOLD;
   const isSingleDay = chartSeries.length === 1;
+  const tickIdx = useMemo(
+    () => pickTickIndices(chartSeries.length, isDenseChart ? 8 : chartSeries.length),
+    [chartSeries.length, isDenseChart]
+  );
 
   const max = useMemo(() => {
     if (compareEnabled) {
@@ -206,6 +226,13 @@ function KpiRowChart({
     }
     const mx = displaySeries.length ? Math.max(...displaySeries.map((d) => d.value)) : 0;
     return mx > 0 ? mx : 1;
+  }, [compareEnabled, pairedSeries, displaySeries]);
+
+  const hasChartData = useMemo(() => {
+    if (compareEnabled) {
+      return pairedSeries.some((d) => (d.curValue || 0) > 0 || (d.cmpValue || 0) > 0);
+    }
+    return displaySeries.some((d) => (d.value || 0) > 0);
   }, [compareEnabled, pairedSeries, displaySeries]);
 
   const yTicks = useMemo(() => buildYTicks(max), [max]);
@@ -224,6 +251,7 @@ function KpiRowChart({
 
   const viewsDisplay = loading && !views ? '…' : fmt(views);
   const compareDisplay = compareLoading && !compareViews ? '…' : fmt(compareViews);
+  const showEmptyChart = !loading && !compareLoading && !hasChartData;
 
   return (
     <div className="kpi-stack">
@@ -295,6 +323,12 @@ function KpiRowChart({
         </div>
 
           <div className="kpi-big-chart">
+            {showEmptyChart ? (
+              <div className="kpi-chart-empty" role="status">
+                No daily views for this range. Try another month or refresh GA4 summary.
+              </div>
+            ) : (
+              <>
             <div className="kpi-big-y">
               {yTicks.map((tick, i) => (
                 <div key={`y-${i}-${tick}`} className="kpi-big-y-row">
@@ -327,8 +361,8 @@ function KpiRowChart({
                   >
                     {compareEnabled
                       ? pairedSeries.map((item, index) => {
-                          const hCur = Math.max(2, Math.round((item.curValue / max) * 200));
-                          const hCmp = Math.max(2, Math.round((item.cmpValue / max) * 200));
+                          const hCur = barHeight(item.curValue, max);
+                          const hCmp = barHeight(item.cmpValue, max);
                           return (
                             <div key={`pair-${item.curDate || index}`} className="kpi-inline-col kpi-inline-col--paired">
                               <div className="kpi-compare-bar-pair">
@@ -337,28 +371,33 @@ function KpiRowChart({
                                   style={{ height: hCur, background: COLOR_CUR }}
                                   title={`${currentPeriodLabel}: ${fmt(item.curValue)}`}
                                 >
-                                  <div className="kpi-inline-tip">{fmt(item.curValue)}</div>
+                                  {hCur > 0 && <div className="kpi-inline-tip">{fmt(item.curValue)}</div>}
                                 </div>
                                 <div
                                   className="kpi-inline-bar kpi-inline-bar--cmp"
                                   style={{ height: hCmp, background: COLOR_CMP }}
                                   title={`${comparePeriodLabel}: ${fmt(item.cmpValue)}`}
                                 >
-                                  <div className="kpi-inline-tip">{fmt(item.cmpValue)}</div>
+                                  {hCmp > 0 && <div className="kpi-inline-tip">{fmt(item.cmpValue)}</div>}
                                 </div>
                               </div>
                             </div>
                           );
                         })
                       : displaySeries.map((item, index) => {
-                          const h = Math.max(2, Math.round((item.value / max) * 200));
+                          const h = barHeight(item.value, max);
                           return (
                             <div key={`${item.date || index}`} className="kpi-inline-col">
                               <div
                                 className="kpi-inline-bar"
-                                style={{ height: h, background: BAR_COLORS[index % BAR_COLORS.length] }}
+                                style={{
+                                  height: h,
+                                  background: BAR_COLORS[index % BAR_COLORS.length],
+                                  visibility: h > 0 ? 'visible' : 'hidden',
+                                }}
+                                title={dayLabel(item.date)}
                               >
-                                <div className="kpi-inline-tip">{fmt(item.value)}</div>
+                                {h > 0 && <div className="kpi-inline-tip">{fmt(item.value)}</div>}
                               </div>
                             </div>
                           );
@@ -374,21 +413,26 @@ function KpiRowChart({
                       .filter(Boolean)
                       .join(' ')}
                   >
-                    {(compareEnabled ? pairedSeries : displaySeries).map((item, index) => (
-                      <div
-                        key={`date-${index}`}
-                        className="kpi-inline-date"
-                        title={
-                          compareEnabled
-                            ? `${dayLabel(item.curDate)} vs ${dayLabel(item.cmpDate)}`
-                            : dayLabel(item.date)
-                        }
-                      >
-                        {compareEnabled
-                          ? item.label
-                          : (isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date))}
-                      </div>
-                    ))}
+                    {(compareEnabled ? pairedSeries : displaySeries).map((item, index) => {
+                      const showTick = !isDenseChart || tickIdx.has(index);
+                      return (
+                        <div
+                          key={`date-${index}`}
+                          className={`kpi-inline-date${showTick ? '' : ' kpi-inline-date--muted'}`}
+                          title={
+                            compareEnabled
+                              ? `${dayLabel(item.curDate)} vs ${dayLabel(item.cmpDate)}`
+                              : dayLabel(item.date)
+                          }
+                        >
+                          {showTick
+                            ? (compareEnabled
+                              ? item.label
+                              : (isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date)))
+                            : ''}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               ) : (
@@ -459,25 +503,32 @@ function KpiRowChart({
                           }
                     }
                   >
-                    {(compareEnabled ? pairedSeries : displaySeries).map((item, index) => (
-                      <div
-                        key={`line-${index}`}
-                        className="kpi-inline-date"
-                        title={
-                          compareEnabled
-                            ? `${dayLabel(item.curDate)} vs ${dayLabel(item.cmpDate)}`
-                            : dayLabel(item.date)
-                        }
-                      >
-                        {compareEnabled
-                          ? item.label
-                          : (isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date))}
-                      </div>
-                    ))}
+                    {(compareEnabled ? pairedSeries : displaySeries).map((item, index) => {
+                      const showTick = !isDenseChart || tickIdx.has(index);
+                      return (
+                        <div
+                          key={`line-${index}`}
+                          className={`kpi-inline-date${showTick ? '' : ' kpi-inline-date--muted'}`}
+                          title={
+                            compareEnabled
+                              ? `${dayLabel(item.curDate)} vs ${dayLabel(item.cmpDate)}`
+                              : dayLabel(item.date)
+                          }
+                        >
+                          {showTick
+                            ? (compareEnabled
+                              ? item.label
+                              : (isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date)))
+                            : ''}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
             </div>
+              </>
+            )}
           </div>
       </div>
     </div>

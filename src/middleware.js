@@ -19,8 +19,12 @@ async function enforceDashboardReportAccess(supabase, user, response, request, p
   try {
     const record = await loadUserAccessRecord(supabase, user.id);
     const access = normalizeAccess(record);
-    if (canAccessReport(access, reportKey)) return response;
-    return NextResponse.redirect(new URL(firstAllowedReportHref(access), request.url));
+    const email = user.email || '';
+    // Report Generation is email-gated — must pass email here or every visit redirects home.
+    if (canAccessReport(access, reportKey, email)) return response;
+    return NextResponse.redirect(
+      new URL(firstAllowedReportHref(access, email), request.url)
+    );
   } catch {
     return response;
   }

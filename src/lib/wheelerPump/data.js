@@ -58,6 +58,18 @@ export async function addClient(name, locations) {
   }
 }
 
+/** Replace the store list for a client (add/remove locations). Name/slug stay the same. */
+export async function updateClientLocations(clientId, locations) {
+  const cleaned = (locations || []).map((s) => String(s || '').trim()).filter(Boolean);
+  if (!clientId) throw new Error('Missing client.');
+  if (!cleaned.length) throw new Error('Enter at least one store location.');
+  const { error } = await wheelerPumpSupabase()
+    .from('wheeler_pump_clients')
+    .update({ locations: cleaned })
+    .eq('id', clientId);
+  if (error) throw new Error(error.message);
+}
+
 export async function loadClientData(clientId) {
   const supabase = wheelerPumpSupabase();
   const [q, qd, r, rd, m, md, notes, ups] = await Promise.all([

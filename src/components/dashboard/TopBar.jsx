@@ -271,7 +271,8 @@ export default function TopBar() {
     pathname?.startsWith('/dashboard/vdp-analysis') ||
     pathname?.startsWith('/dashboard/vdp-change') ||
     pathname?.startsWith('/dashboard/wheeler-pump') ||
-    pathname?.startsWith('/dashboard/wheeler-reports');
+    pathname?.startsWith('/dashboard/wheeler-reports') ||
+    pathname?.startsWith('/dashboard/report-generation');
   // Media Cost-only (and similar) users: no category / All Dealers controls.
   const hideByAccess =
     !accessLoading &&
