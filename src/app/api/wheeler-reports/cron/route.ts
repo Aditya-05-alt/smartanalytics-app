@@ -15,6 +15,7 @@ import {
 import { syncScoutSalesForClient } from '@/lib/wheelerReports/scoutSales';
 import { adminClient } from '@/lib/wheelerReports/supabase/server';
 import { syncClient, syncWarehouseMeta } from '@/lib/wheelerReports/sync';
+import { syncWarehouseClonesForClient } from '@/lib/wheelerReports/warehouseClone';
 import type { Client, Platform } from '@/lib/wheelerReports/types';
 
 export const dynamic = 'force-dynamic';
@@ -115,6 +116,15 @@ export async function POST(req: Request) {
   if (!authorized(req)) return Response.json({ error: 'unauthorized' }, { status: 401 });
   const started = Date.now();
   const sb = adminClient();
+
+  // Optional manual backfill: POST /api/wheeler-reports/cron?from=YYYY-MM-DD&to=YYYY-MM-DD[&email=0][&clones=1]
+  const qs = new URL(req.url).searchParams;
+  const isDate = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const qFrom = qs.get('from');
+  const qTo = qs.get('to');
+  const customRange = isDate(qFrom) && isDate(qTo) && qFrom <= qTo ? { from: qFrom, to: qTo } : null;
+  const sendEmail = qs.get('email') !== '0';
+  const syncClones = qs.get('clones') === '1';
   const { data: clients, error } = await sb
     .from('wheeler_reports_clients')
     .select('id, slug, name, timezone, google_ads_customer_id, meta_ad_account_id');
@@ -137,14 +147,14 @@ export async function POST(req: Request) {
     if (c.slug !== SCOUT_AL_SLUG && c.meta_ad_account_id && env.meta.configured()) {
       platforms.push('meta');
     }
-    const ads = platforms.length ? await syncClient(sb, c, platforms) : [];
+    const ads = platforms.length ? await syncClient(sb, c, platforms, customRange ?? undefined) : [];
 
     let scoutLeads: SyncPart | null = null;
     let scoutSales: SyncPart | null = null;
     let warehouseMeta: SyncPart | null = null;
 
     if (c.slug === SCOUT_AL_SLUG && env.scout.configured()) {
-      const range = scoutDailyRange();
+      const range = customRange ?? scoutDailyRange();
       // Meta website leads + Motility sales from Scout (last N UTC days).
       scoutLeads = await syncScoutLeadsForClient(sb, c, range);
       scoutSales = await syncScoutSalesForClient(sb, c, range);
@@ -153,6 +163,13 @@ export async function POST(req: Request) {
       if (env.warehouse.configured()) {
         const wh = await syncWarehouseMeta(sb, c, range);
         warehouseMeta = { ok: wh.ok, message: wh.message };
+        if (syncClones) {
+          const cl = await syncWarehouseClonesForClient(sb, c, ['meta', 'google', 'ga4'], range);
+          warehouseMeta = {
+            ok: wh.ok && cl.ok,
+            message: `${wh.message} · clones: ${cl.message}`,
+          };
+        }
       }
 
       alEmail = {
@@ -176,7 +193,7 @@ export async function POST(req: Request) {
   }
 
   let email: { ok: boolean; note: string } | null = null;
-  if (alEmail) {
+  if (alEmail && sendEmail) {
     const secs = Math.round((Date.now() - started) / 1000);
     const mail = buildAlEmail({ ...alEmail, secs });
     email = await sendMediaCostOpsEmail({
