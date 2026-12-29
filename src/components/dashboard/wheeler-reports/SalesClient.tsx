@@ -185,7 +185,7 @@ export default function SalesClient({
             empty="No Scout Motility sales for this filter and date range."
             bodyScrollRows={18}
             cols={[
-              { key: 'date', label: 'Sold date', left: true },
+              { key: 'date', label: 'Contract date', left: true },
               { key: 'store', label: 'Store', left: true },
               { key: 'deal_number', label: 'Deal #', left: true },
               { key: 'condition', label: 'New/Used', left: true },

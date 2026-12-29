@@ -6,7 +6,9 @@ import { loadStores } from '@/lib/wheelerReports/data';
 import { env } from '@/lib/wheelerReports/env';
 import { addDays, monthEnd, monthName, monthStart, todayInZone } from '@/lib/wheelerReports/dates';
 import { SCOUT_AL_SLUG } from '@/lib/wheelerReports/scoutLeads';
-import { saveMonthly, syncNow, syncScoutLeads, syncScoutSales, syncWarehouseClonesNow, syncWarehouseMetaNow, uploadGoogleReport, uploadLeads } from './actions';
+import { scoutSalesLookbackDays } from '@/lib/wheelerReports/scoutSalesRules';
+import { saveMonthly, syncNow, syncScoutLeads, syncScoutSales, syncWarehouseClonesNow, syncWarehouseMetaNow, uploadGoogleReport, uploadLeads, uploadMetaReport } from './actions';
+import { metaAccounts } from '@/lib/wheelerReports/sync';
 
 export default async function DataPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ month?: string }> }) {
   const { slug } = await params;
@@ -26,8 +28,8 @@ export default async function DataPage({ params, searchParams }: { params: Promi
     sb.from('wheeler_reports_media_spend').select('store_id, amount').eq('client_id', client.id).eq('month', month),
     // Monthly manual rows or Scout daily store-days overlapping this month.
     sb.from('wheeler_reports_sales').select('store_id, units, date_from, date_to').eq('client_id', client.id).lte('date_from', end).gte('date_to', month),
-    sb.from('wheeler_reports_ad_stats').select('store_id, cost').eq('client_id', client.id).eq('platform', 'meta').eq('source', 'manual').eq('date_from', month).eq('date_to', end),
-    sb.from('wheeler_reports_ad_stats').select('id', { count: 'exact', head: true }).eq('client_id', client.id).eq('platform', 'meta').eq('source', 'api').gte('date_from', month).lte('date_to', end),
+    sb.from('wheeler_reports_ad_stats').select('store_id, cost').eq('client_id', client.id).eq('platform', 'meta').eq('source', 'manual').gte('date_from', month).lte('date_to', end),
+    sb.from('wheeler_reports_ad_stats').select('id', { count: 'exact', head: true }).eq('client_id', client.id).eq('platform', 'meta').neq('source', 'manual').lte('date_from', end).gte('date_to', month),
     sb.from('wheeler_reports_sync_runs').select('kind, started_at, status, rows, message').eq('client_id', client.id).order('started_at', { ascending: false }).limit(15),
   ]);
   const salesByStore = new Map<string, number>();
@@ -50,8 +52,16 @@ export default async function DataPage({ params, searchParams }: { params: Promi
     const n = salesByStore.get(id);
     return n == null ? '' : String(n);
   };
+  // The original value travels with each input so only edited cells are saved.
+  const cell = (name: string, value: string, label: string, step: string, width: string) => (
+    <>
+      <input type="hidden" name={`was_${name}`} value={value} />
+      <input key={`${name}:${month}:${value}`} name={name} type="number" min="0" step={step} defaultValue={value} aria-label={label} style={{ width }} />
+    </>
+  );
   const googleReady = !!client.google_ads_customer_id && env.google.configured();
-  const metaReady = !!client.meta_ad_account_id && env.meta.configured();
+  const metaAccount = metaAccounts(client)[0];
+  const metaReady = !!metaAccount && env.meta.configured();
   const warehouseReady = env.warehouse.configured();
   const scoutReady = slug === SCOUT_AL_SLUG && env.scout.configured();
   const scoutMonthStart = monthStart(todayInZone(client.timezone));
@@ -68,13 +78,14 @@ export default async function DataPage({ params, searchParams }: { params: Promi
         </header>
 
         <div className="grid">
-          <Card id="sync" title="Ad platforms (API)" sub="runs automatically every few hours">
+          <Card id="sync" title="Ad spend sync" sub="Google Ads and Meta Ads">
             <div className="body">
               <p className="note">
                 Google Ads: {googleReady ? <span className="msg-ok">connected (customer {client.google_ads_customer_id})</span>
-                  : <span className="msg-warn">{client.google_ads_customer_id ? 'API keys missing on the server' : 'no customer ID set'}</span>}.{' '}
-                Meta Ads: {metaReady ? <span className="msg-ok">connected (act_{client.meta_ad_account_id})</span>
-                  : <span className="msg-warn">{client.meta_ad_account_id ? 'API token missing on the server' : 'no ad account ID set'}</span>}.
+                  : client.google_ads_customer_id ? <span className="msg-ok">from the Smart Analytics campaign sync (customer {client.google_ads_customer_id})</span>
+                  : <span className="msg-warn">no customer ID set</span>}.{' '}
+                Meta Ads: {metaReady ? <span className="msg-ok">connected (act_{metaAccount})</span>
+                  : <span className="msg-warn">{metaAccount ? 'API token (META_ACCESS_TOKEN) missing on the server' : 'no ad account ID set'}</span>}.
                 {' '}Set the IDs under Clients &amp; users.
               </p>
               <ActionForm action={syncNow.bind(null, slug)} submit="Sync now">
@@ -84,7 +95,8 @@ export default async function DataPage({ params, searchParams }: { params: Promi
                 <label className="field"><span>From (optional)</span><input type="date" name="from" /></label>
                 <label className="field"><span>To (optional)</span><input type="date" name="to" /></label>
               </ActionForm>
-              <p className="note">Without dates it syncs the last {env.syncLookbackDays()} days. Synced days replace uploaded or hand-entered figures for the same dates.</p>
+              <p className="note">Without dates it syncs the last {env.syncLookbackDays()} days. Synced days replace uploaded or hand-entered figures for the same dates. If a sync finds no data, saved figures are kept.{' '}
+                {slug === SCOUT_AL_SLUG && 'With a Meta API token set, the daily Meta sync uses it and falls back to the warehouse.'}</p>
             </div>
           </Card>
 
@@ -114,7 +126,7 @@ export default async function DataPage({ params, searchParams }: { params: Promi
           <Card id="warehouse-meta" title="Sync Meta from Wheeler warehouse → Media Cost" sub="writes wheeler_reports_ad_stats for this report">
             <div className="body">
               <p className="note">
-                Pulls Meta <strong>campaign-daily</strong> spend (IDs + names) into this report&apos;s <code>wheeler_reports_ad_stats</code> for Facebook by campaign. Falls back to account-daily if campaign stats are empty.
+                Pulls Meta <strong>campaign-daily</strong> spend (IDs + names) into this report&apos;s <code>wheeler_reports_ad_stats</code> for Facebook by campaign. Falls back to account-daily on days without campaign stats. Days the warehouse doesn&apos;t have, and uploaded or hand-entered period totals, are left unchanged.
               </p>
               <ActionForm action={syncWarehouseMetaNow.bind(null, slug)} submit="Sync warehouse Meta into report">
                 <label className="field"><span>From</span><input type="date" name="from" defaultValue={scoutMonthStart} required /></label>
@@ -130,7 +142,7 @@ export default async function DataPage({ params, searchParams }: { params: Promi
                   Scout API: {scoutReady
                     ? <span className="msg-ok">connected · daily cron refreshes the last 5 UTC days (Meta / Facebook website leads included)</span>
                     : <span className="msg-warn">SCOUT_RV_API_KEY missing on the server</span>}.
-                  {' '}Pulls real website leads (Google CPC, organic, direct, Facebook, etc.). Facebook website leads always come from Scout; Meta spend comes from the Wheeler warehouse on the same cron. Admins get a status email after each run.
+                  {' '}Pulls real website leads (Google CPC, organic, direct, Facebook, etc.). Facebook website leads always come from Scout; Meta and Google Ads spend sync on the same cron at 10:00 AM IST. A status email is sent after each run.
                 </p>
                 <ActionForm action={syncScoutLeads.bind(null, slug)} submit="Sync Scout leads now">
                   <label className="field"><span>From</span><input type="date" name="from" defaultValue={scoutMonthStart} required /></label>
@@ -142,11 +154,11 @@ export default async function DataPage({ params, searchParams }: { params: Promi
           )}
 
           {slug === SCOUT_AL_SLUG && (
-            <Card id="scout-sales" title="Sync Scout sales (Motility deals)" sub="A&L only · daily cron · last 5 UTC days + email">
+            <Card id="scout-sales" title="Sync Scout sales (Motility deals)" sub={`A&L only · daily cron · last ${scoutSalesLookbackDays()} days + email`}>
               <div className="body">
                 <p className="note">
-                  Pulls sold units from Scout <code>/sales</code> (Motility deals file) into Media Cost sales by store and sold date.
-                  Replaces any prior sales rows in the selected range. Daily cron uses the same 5-day window as Scout leads and includes both in the status email.
+                  Pulls sold units from Scout <code>/sales</code> (Motility deals file) into Media Cost sales by store and contract date, leaving out deal type 3 and $0 deals.
+                  A manual sync replaces prior sales rows and hand-entered monthly totals inside the selected range. The daily cron refreshes the last {scoutSalesLookbackDays()} days, keeps hand-entered monthly totals and includes the result in the status email.
                 </p>
                 <ActionForm action={syncScoutSales.bind(null, slug)} submit="Sync Scout sales now">
                   <label className="field"><span>From</span><input type="date" name="from" defaultValue={scoutMonthStart} required /></label>
@@ -178,6 +190,17 @@ export default async function DataPage({ params, searchParams }: { params: Promi
             </div>
           </Card>
 
+          <Card id="meta-upload" title="Upload Meta Ads report" sub="when Meta spend isn't syncing">
+            <div className="body">
+              <ActionForm action={uploadMetaReport.bind(null, slug)} submit="Upload Meta report">
+                <label className="field" style={{ gridColumn: '1 / -1' }}><span>Ads Manager export (.xlsx or .csv)</span><input type="file" name="file" accept=".xlsx,.csv" required /></label>
+                <label className="field"><span>From (if not in the file)</span><input type="date" name="from" /></label>
+                <label className="field"><span>To (if not in the file)</span><input type="date" name="to" /></label>
+              </ActionForm>
+              <p className="note">Export the Campaigns tab with Campaign name and Amount spent. Add Campaign ID, Impressions, Link clicks and a Day breakdown for the best match with leads; CSV keeps IDs intact. It replaces any Meta figures for the same dates.</p>
+            </div>
+          </Card>
+
           <Card id="monthly" title="Monthly figures by store" sub={monthName(month)} wide>
             <div className="body">
               <form method="get" className="row">
@@ -193,15 +216,15 @@ export default async function DataPage({ params, searchParams }: { params: Promi
                   <tbody>{stores.map((s) => (
                     <tr key={s.id}>
                       <td>{s.name}</td>
-                      <td><input name={`media_${s.id}`} type="number" min="0" step="0.01" defaultValue={get(media, s.id, 'amount')} aria-label={`Media spend, ${s.name}`} style={{ width: '9rem' }} /></td>
-                      <td>{metaApi ? <span className="note">from Meta API</span>
-                        : <input name={`fb_${s.id}`} type="number" min="0" step="0.01" defaultValue={get(manual, s.id, 'cost')} aria-label={`Facebook spend, ${s.name}`} style={{ width: '9rem' }} />}</td>
-                      <td><input name={`sales_${s.id}`} type="number" min="0" step="1" defaultValue={getSales(s.id)} aria-label={`Sales, ${s.name}`} style={{ width: '7rem' }} /></td>
+                      <td>{cell(`media_${s.id}`, get(media, s.id, 'amount'), `Media spend, ${s.name}`, '0.01', '9rem')}</td>
+                      <td>{metaApi ? <span className="note">from Meta sync or upload</span>
+                        : cell(`fb_${s.id}`, get(manual, s.id, 'cost'), `Facebook spend, ${s.name}`, '0.01', '9rem')}</td>
+                      <td>{cell(`sales_${s.id}`, getSales(s.id), `Sales, ${s.name}`, '1', '7rem')}</td>
                     </tr>
                   ))}</tbody>
                 </table></div>
               </ActionForm>
-              <p className="note">Leave a cell empty to clear it. Total media spend, when entered, is used as the month&apos;s Total spend instead of Google + Meta spend. Facebook spend here is only for months the Meta API doesn&apos;t cover. Sales shown here include Scout Motility sync (by sold day) when present; saving a month row replaces that store&apos;s sales for the month.</p>
+              <p className="note">Only cells you change are saved. Empty a spend cell to clear it. Total media spend, when entered, is used as the month&apos;s Total spend instead of Google + Meta spend. Facebook spend here is only for months without synced or uploaded Meta data; for the current month, enter what has been spent through today. Sales include Scout Motility sync (by contract date); changing a sales figure replaces that store&apos;s sales for the month.</p>
             </div>
           </Card>
 
@@ -212,7 +235,7 @@ export default async function DataPage({ params, searchParams }: { params: Promi
                 <tbody>{runs.map((r, i) => (
                   <tr key={i}>
                     <td>{new Date(r.started_at).toLocaleString('en-US', { timeZone: client.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
-                    <td className="l">{({ google: 'Google Ads sync', meta: 'Meta Ads sync', leads_upload: 'Lead upload', google_upload: 'Google Ads upload', scout_leads: 'Scout leads API' } as Record<string, string>)[r.kind] ?? r.kind}</td>
+                    <td className="l">{({ google: 'Google Ads sync', meta: 'Meta Ads sync', leads_upload: 'Lead upload', google_upload: 'Google Ads upload', meta_upload: 'Meta Ads upload', warehouse_meta: 'Warehouse Meta sync', scout_leads: 'Scout leads API', scout_sales: 'Scout sales API' } as Record<string, string>)[r.kind] ?? r.kind}</td>
                     <td className={'l ' + (r.status === 'ok' ? 'msg-ok' : r.status === 'error' ? 'msg-err' : '')}>{r.status}</td>
                     <td>{r.rows ?? '–'}</td>
                     <td className="l" style={{ whiteSpace: 'normal', minWidth: '18rem' }}>{r.message}</td>

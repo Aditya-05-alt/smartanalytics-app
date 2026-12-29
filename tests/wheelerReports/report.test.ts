@@ -157,10 +157,10 @@ describe('buildReport (synthetic)', () => {
         }),
       ],
       leads: [
-        lead({ source: 'facebook', medium: 'cpc', campaign: '120248547360460186', lead_type: 'unlock_price' }),
-        lead({ source: 'facebook', medium: 'cpc', campaign: '120248547360460186', lead_type: 'financing' }),
-        lead({ source: 'facebook', medium: 'cpc', campaign: '120248547409020186', lead_type: 'contact_form' }),
-        lead({ source: 'facebook', medium: 'referral', campaign: '', lead_type: 'contact_form' }),
+        lead({ source: 'facebook', medium: 'cpc', campaign: '120248547360460186', lead_type: 'unlock_price', lead_date: '2026-10-03' }),
+        lead({ source: 'facebook', medium: 'cpc', campaign: '120248547360460186', lead_type: 'financing', lead_date: '2026-10-03' }),
+        lead({ source: 'facebook', medium: 'cpc', campaign: '120248547409020186', lead_type: 'contact_form', lead_date: '2026-10-03' }),
+        lead({ source: 'facebook', medium: 'referral', campaign: '', lead_type: 'contact_form', lead_date: '2026-10-03' }),
       ],
     });
     const greenville = r.metaByCampaign.find((x) => x.campaign === 'A&L Greenville - Video');
@@ -245,6 +245,7 @@ describe('buildReport (synthetic)', () => {
 //   FIXTURE_DIR=/path/to/files npm test
 const dir = process.env.FIXTURE_DIR;
 describe.skipIf(!dir)('buildReport (A&L real data)', () => {
+  if (!dir) { it.skip('needs FIXTURE_DIR', () => {}); return; }
   const read = (f: string) => fs.readFileSync(path.join(dir!, f), 'utf8');
   const oct = Papa.parse<Record<string, string>>(read('oct_leads.csv'), { header: true, skipEmptyLines: true }).data;
   const octLeads: Lead[] = oct.map((l) => {

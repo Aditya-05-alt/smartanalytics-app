@@ -12,6 +12,7 @@ type Insight = {
   spend?: string;
   impressions?: string;
   clicks?: string;
+  inline_link_clicks?: string;
   actions?: { action_type: string; value: string }[];
   date_start: string;
   date_stop: string;
@@ -27,13 +28,15 @@ export async function fetchMetaDaily(
   from: string,
   to: string,
   stores: Pick<Store, 'id' | 'campaign_terms' | 'sort'>[],
+  /** Match the warehouse feed: link clicks, and no Meta lead counts (leads come from Scout). */
+  opts: { scoutLeads?: boolean } = {},
 ): Promise<AdStat[]> {
   const account = adAccountId.replace(/^act_/, '');
   const params = new URLSearchParams({
     level: 'campaign',
     time_increment: '1',
     time_range: JSON.stringify({ since: from, until: to }),
-    fields: 'campaign_id,campaign_name,objective,spend,impressions,clicks,actions',
+    fields: 'campaign_id,campaign_name,objective,spend,impressions,clicks,inline_link_clicks,actions',
     limit: '500',
     access_token: env.meta.accessToken(),
   });
@@ -58,9 +61,9 @@ export async function fetchMetaDaily(
         store_id: storeForCampaign(r.campaign_name, stores),
         cost: Number(r.spend ?? 0),
         impressions: Number(r.impressions ?? 0),
-        clicks: Number(r.clicks ?? 0),
+        clicks: Number((opts.scoutLeads ? r.inline_link_clicks : r.clicks) ?? 0),
         search_impression_share: null,
-        platform_leads: lead ? Number(lead.value) : null,
+        platform_leads: lead && !opts.scoutLeads ? Number(lead.value) : null,
         source: 'api',
       });
     }

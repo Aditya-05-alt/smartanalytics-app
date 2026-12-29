@@ -2,7 +2,26 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useFreezeNav } from '@/components/dashboard/wheeler-reports/FreezeContext';
+import { monthName } from '@/lib/wheelerReports/dates';
 import { addCosts, addHead } from './actions';
+
+/** Month picker that switches as soon as a month is chosen. */
+export function MonthPicker({ month, months }: { month: string; months: string[] }) {
+  const router = useRouter();
+  const [value, setValue] = useState(month);
+  const [pending, start] = useTransition();
+  const [shown, setShown] = useState(month);
+  if (shown !== month) { setShown(month); setValue(month); }
+  return (
+    <label className="field"><span>Month{pending ? ' (loading…)' : ''}</span>
+      <select name="month" value={value} disabled={pending} onChange={(e) => {
+        const next = e.target.value;
+        setValue(next);
+        start(() => router.push(`?month=${next}`));
+      }}>{months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</select>
+    </label>
+  );
+}
 
 const usd = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
@@ -16,6 +35,10 @@ export default function CostForm({ slug, month, stores, heads }: { slug: string;
   const [newHead, setNewHead] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
+  // Warnings apply only to the exact entries they were raised for.
+  const [check, setCheck] = useState<{ key: string; warnings: string[] } | null>(null);
+  const label = monthName(month);
+  const storeLabel = store === 'all' ? 'All stores' : stores.find((s) => s.id === store)?.name;
 
   const all = [...heads, ...extra.filter((h) => !heads.some((x) => x.toLowerCase() === h.toLowerCase()))];
   const toggle = (h: string) => setPicked((p) => (p.includes(h) ? p.filter((x) => x !== h) : [...p, h]));
@@ -27,15 +50,21 @@ export default function CostForm({ slug, month, stores, heads }: { slug: string;
     router.refresh();
   };
 
+  const items = picked.map((h) => ({ head: h, amount: Math.round(parseFloat(amounts[h]) * 100) / 100 }));
+  const key = JSON.stringify([month, store, items]);
+  const warnings = check?.key === key ? check.warnings : [];
+
   const submit = () => {
     if (!store) return setMsg({ ok: false, text: 'Choose a store location.' });
     if (!picked.length) return setMsg({ ok: false, text: 'Pick at least one cost head.' });
-    const items = picked.map((h) => ({ head: h, amount: Math.round(parseFloat(amounts[h]) * 100) / 100 }));
     const bad = items.find((i) => !(i.amount > 0));
     if (bad) return setMsg({ ok: false, text: `Enter an amount greater than zero for ${bad.head}.` });
+    setMsg(null);
     start(async () => {
-      const r = await addCosts(slug, { month, storeId: store, items });
-      setMsg({ ok: r.ok, text: r.ok ? `${r.message} ${items.map((i) => `${i.head} ${usd(i.amount)}`).join(', ')}.` : r.message });
+      const r = await addCosts(slug, { month, storeId: store, items, confirmed: warnings.length > 0 });
+      if (r.warnings?.length) { setCheck({ key, warnings: r.warnings }); return; }
+      setCheck(null);
+      setMsg({ ok: r.ok, text: r.ok ? `${r.message} ${items.map((i) => `${i.head} ${usd(i.amount)}`).join(', ')} for ${storeLabel}.` : r.message });
       if (r.ok) {
         setPicked([]);
         setAmounts({});
@@ -63,6 +92,7 @@ export default function CostForm({ slug, month, stores, heads }: { slug: string;
 
   return (
     <div className="body">
+      <p className="note">Adding costs for <b>{label}</b>. Change the month at the top of the page. Don&apos;t include Google Ads or Facebook spend here, because the report already adds it.</p>
       <label className="field" style={{ maxWidth: '22rem' }}><span>Store location</span>
         <select value={store} onChange={(e) => setStore(e.target.value)}>
           <option value="">Choose a store</option>
@@ -92,7 +122,13 @@ export default function CostForm({ slug, month, stores, heads }: { slug: string;
         ))}
         {picked.length > 1 && <p className="note"><b>Total {usd(total)}</b></p>}
       </div>
-      <div className="row"><button className="btn" type="button" onClick={submit} disabled={pending}>{pending ? 'Saving…' : 'Submit'}</button></div>
+      {warnings.length > 0 && (
+        <div className="alert warn" role="alert">
+          <b>Please check before saving to {label}.</b>
+          <ul className="notes">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+        </div>
+      )}
+      <div className="row"><button className="btn" type="button" onClick={submit} disabled={pending}>{pending ? 'Saving…' : warnings.length ? `Save anyway for ${label}` : `Add to ${label}`}</button></div>
       {msg && <p className={'note ' + (msg.ok ? 'msg-ok' : 'msg-err')} role="status">{msg.text}</p>}
     </div>
   );

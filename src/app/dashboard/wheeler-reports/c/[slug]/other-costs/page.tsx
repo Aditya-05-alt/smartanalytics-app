@@ -1,9 +1,10 @@
 import Table, { Card } from '@/components/dashboard/wheeler-reports/Table';
-import CostForm from './CostForm';
+import CostForm, { MonthPicker } from './CostForm';
 import DeleteButton from './DeleteButton';
 import { requireClient } from '@/lib/wheelerReports/auth';
 import { userClient } from '@/lib/wheelerReports/supabase/server';
-import { loadStores } from '@/lib/wheelerReports/data';
+import { loadCostHistory, loadStores } from '@/lib/wheelerReports/data';
+import { checkCost } from '@/lib/wheelerReports/costChecks';
 import { addDays, monthName, monthStart, todayInZone } from '@/lib/wheelerReports/dates';
 import { NUM, USD2 } from '@/lib/wheelerReports/format';
 
@@ -25,8 +26,13 @@ export default async function OtherCostsPage({ params, searchParams }: { params:
     sb.from('wheeler_reports_cost_heads').select('name, client_id').or(`client_id.is.null,client_id.eq.${client.id}`).order('created_at'),
     sb.from('wheeler_reports_other_costs').select('id, store_id, head, amount, created_at').eq('client_id', client.id).eq('month', month).order('created_at', { ascending: false }),
   ]);
+  const past = costs?.length ? await loadCostHistory(sb, client.id, month) : { history: [], media: [] };
+  const issueOf = (id: string) => {
+    const entry = past.history.find((h) => h.id === id);
+    return entry ? checkCost(entry, past.history.filter((h) => h.id !== id), past.media)?.message : undefined;
+  };
   const storeName = (id: string | null) => (id ? stores.find((s) => s.id === id)?.name ?? 'Unknown store' : 'All stores');
-  const list = (costs ?? []).map((c) => ({ ...c, amount: Number(c.amount), store: storeName(c.store_id) }));
+  const list = (costs ?? []).map((c) => ({ ...c, amount: Number(c.amount), store: storeName(c.store_id), issue: issueOf(c.id) }));
   const byStore = [...new Set(list.map((c) => c.store))]
     .sort((a, b) => stores.findIndex((s) => s.name === a) - stores.findIndex((s) => s.name === b))
     .map((s) => ({ store: s, entries: list.filter((c) => c.store === s).length, amount: list.filter((c) => c.store === s).reduce((a, c) => a + c.amount, 0) }));
@@ -40,12 +46,7 @@ export default async function OtherCostsPage({ params, searchParams }: { params:
             <h1>{client.name} | Other Costs</h1>
             <p className="sub">Costs outside Google Ads and Facebook · they feed the Monthly Marketing Report right away</p>
           </div>
-          <form method="get" className="row">
-            <label className="field"><span>Month</span>
-              <select name="month" defaultValue={month}>{months.map((x) => <option key={x} value={x}>{monthName(x)}</option>)}</select>
-            </label>
-            <button className="btn ghost" type="submit">Show</button>
-          </form>
+          <div className="row"><MonthPicker month={month} months={months} /></div>
         </header>
 
         <Card id="add" title="Add a cost" sub={monthName(month)}>
@@ -67,7 +68,7 @@ export default async function OtherCostsPage({ params, searchParams }: { params:
               <thead><tr><th>Cost head</th><th className="l">Store</th><th>Amount</th><th className="l">Added</th><th className="l">Delete</th></tr></thead>
               <tbody>{list.map((c) => (
                 <tr key={c.id}>
-                  <td>{c.head}</td><td className="l">{c.store}</td><td>{USD2(c.amount)}</td>
+                  <td>{c.head}{c.issue && <div className="note msg-warn" style={{ whiteSpace: 'normal', maxWidth: '22rem' }}>Check: {c.issue}</div>}</td><td className="l">{c.store}</td><td>{USD2(c.amount)}</td>
                   <td className="l">{new Date(c.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: client.timezone })}</td>
                   <td className="l"><DeleteButton slug={slug} id={c.id} label={`${c.head}, ${c.store}`} /></td>
                 </tr>

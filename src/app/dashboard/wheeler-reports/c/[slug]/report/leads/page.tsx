@@ -1,10 +1,12 @@
 import LeadsClient, { type LeadRow } from '@/components/dashboard/wheeler-reports/LeadsClient';
 import { requireClient } from '@/lib/wheelerReports/auth';
-import { loadLeadsPageRows } from '@/lib/wheelerReports/data';
+import { loadKnownMetaCampaigns, loadLeadsPageRows } from '@/lib/wheelerReports/data';
+import { filterRowsByLocation, parseLocationParam } from '@/lib/wheelerReports/filterByLocation';
+import { metaCampaigns, metaMatcher } from '@/lib/wheelerReports/metaCampaigns';
 import { channelFor, googleGroupFor, SHARED_LABEL } from '@/lib/wheelerReports/campaigns';
 import { formGroup, isGoogleAds, isMeta, sourceBucket, type SourceKey, SOURCE_COLUMNS } from '@/lib/wheelerReports/leadSources';
 import { isISODate, monthEnd, monthStart, rangeLabel, todayInZone } from '@/lib/wheelerReports/dates';
-import { uniqueLeadsByPerson } from '@/lib/wheelerReports/report';
+import { scopedCoverage, uniqueLeadsByPerson } from '@/lib/wheelerReports/report';
 import { userClient } from '@/lib/wheelerReports/supabase/server';
 import type { AdStat, Lead } from '@/lib/wheelerReports/types';
 
@@ -15,6 +17,8 @@ type SP = Promise<{
   channel?: string;
   source?: string;
   campaign?: string;
+  ckey?: string;
+  location?: string;
   group?: string;
   unique?: string;
 }>;
@@ -78,14 +82,24 @@ export default async function ReportLeadsPage({
 
   const uniquePeople = sp.unique !== '0';
   const reportQ = new URLSearchParams({ from, to, unique: uniquePeople ? '1' : '0' });
-  const reportHref = `/dashboard/wheeler-reports/c/${slug}/report?${reportQ}`;
 
   const sb = await userClient();
   const loaded = await loadLeadsPageRows(sb, client.id, from, to);
   const stores = loaded.stores;
   const ads = loaded.ads;
   // Match report tables: unique people vs every form fill.
-  const leads = uniquePeople ? uniqueLeadsByPerson(loaded.leads) : loaded.leads;
+  // Campaign rows of "Facebook by campaign": rebuild the same grouping the report used.
+  const ckey = channelKey === 'facebook' ? (sp.ckey || '').trim() : '';
+  let pool = loaded.leads;
+  if (ckey) {
+    const locs = parseLocationParam(sp.location, stores.map((s) => s.name));
+    const scoped = filterRowsByLocation({ ...loaded, media: [], sales: [], other: [] }, locs);
+    const coverage = scopedCoverage(ads, scoped.ads, from, to).meta;
+    const match = metaMatcher(metaCampaigns(scoped.ads.filter((a) => a.platform === 'meta'), from, to, (id) => stores.find((s) => s.id === id)?.name), coverage);
+    const fb = scoped.leads.filter(isMeta);
+    pool = (uniquePeople ? uniqueLeadsByPerson(fb) : fb).filter((l) => match(l) === ckey);
+  }
+  const leads = uniquePeople ? uniqueLeadsByPerson(pool) : pool;
   const nameOf = (id: string | null) => stores.find((s) => s.id === id)?.name ?? SHARED_LABEL;
   const google = ads.filter((a) => a.platform === 'google');
 
@@ -94,18 +108,21 @@ export default async function ReportLeadsPage({
     if (!a.campaign_id || !a.campaign_name) continue;
     if (!campaignNameById.has(a.campaign_id)) campaignNameById.set(a.campaign_id, a.campaign_name);
   }
+  if (channelKey === 'facebook') {
+    for (const [id, name] of Object.entries(await loadKnownMetaCampaigns(sb, client.id, leads, ads))) campaignNameById.set(id, name);
+  }
 
   // Server applies context filters from the report (channel/store/source/campaign/group).
   // Form / Medium / Type stay client-side for instant filtering.
   const base = leads
     .filter(channel.match)
     .filter((l) => {
-      if (!store || store === 'All stores') return true;
+      if (ckey || !store || store === 'All stores') return true;
       return nameOf(l.store_id) === store;
     })
     .filter((l) => !sourceKey || sourceBucket(l) === sourceKey)
     .filter((l) => {
-      if (!campaign || campaign === 'All Facebook') return true;
+      if (ckey || !campaign || campaign === 'All Facebook') return true;
       const label = campaignLabelOf(l, campaignNameById);
       return label === campaign || l.campaign === campaign;
     })
@@ -152,7 +169,12 @@ export default async function ReportLeadsPage({
   if (store) keep.store = store;
   if (sourceKey) keep.source = sourceKey;
   if (campaign) keep.campaign = campaign;
+  if (ckey) {
+    keep.ckey = ckey;
+    if (sp.location) { keep.location = sp.location; reportQ.set('location', sp.location); }
+  }
   if (group) keep.group = group;
+  const reportHref = `/dashboard/wheeler-reports/c/${slug}/report?${reportQ}`;
   keep.unique = uniquePeople ? '1' : '0';
   if (uniquePeople) contextBits.push('Unique leads');
   else contextBits.push('All form fills');

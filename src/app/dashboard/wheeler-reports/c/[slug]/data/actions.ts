@@ -9,7 +9,9 @@ import { parseLeadExport } from '@/lib/wheelerReports/leadImport';
 import { parseGoogleReport, readSheet } from '@/lib/wheelerReports/googleReportImport';
 import { logRun, replaceAdStats, syncClient, syncWarehouseMeta } from '@/lib/wheelerReports/sync';
 import { syncWarehouseClonesForClient, type WarehouseCloneKind } from '@/lib/wheelerReports/warehouseClone';
-import { isISODate, monthEnd, todayInZone } from '@/lib/wheelerReports/dates';
+import { parseMetaReport } from '@/lib/wheelerReports/metaReportImport';
+import { USD2 } from '@/lib/wheelerReports/format';
+import { addDays, isISODate, monthEnd, todayInZone } from '@/lib/wheelerReports/dates';
 import { SCOUT_AL_SLUG, syncScoutLeadsForClient } from '@/lib/wheelerReports/scoutLeads';
 import { syncScoutSalesForClient } from '@/lib/wheelerReports/scoutSales';
 import type { Platform } from '@/lib/wheelerReports/types';
@@ -72,6 +74,48 @@ export async function uploadGoogleReport(slug: string, _prev: Result, form: Form
   }
 }
 
+export async function uploadMetaReport(slug: string, _prev: Result, form: FormData): Promise<Result> {
+  const { client, sb } = await setup(slug);
+  const file = form.get('file');
+  if (!(file instanceof File) || !file.size) return { ok: false, message: 'Choose the Meta Ads Manager export first.' };
+  try {
+    const stores = await loadStores(sb, client.id);
+    const rows = await readSheet({ name: file.name, buffer: await file.arrayBuffer() });
+    const range = { from: optDate(form.get('from')), to: optDate(form.get('to')) };
+    let parsed = parseMetaReport(rows, stores, range);
+    if (parsed.withoutId) {
+      // Recover campaign IDs from earlier synced rows so leads still match by ID.
+      const known = new Map<string, string>();
+      const since = addDays(parsed.from, -62);
+      for (let i = 0; ; i += 1000) {
+        const { data, error } = await sb.from('wheeler_reports_ad_stats').select('campaign_id, campaign_name')
+          .eq('client_id', client.id).eq('platform', 'meta').gte('date_from', since).order('date_from').order('id').range(i, i + 999);
+        if (error) throw new Error(error.message);
+        for (const r of data ?? []) if (/^\d+$/.test(r.campaign_id)) known.set(String(r.campaign_name).trim().toLowerCase(), r.campaign_id);
+        if (!data || data.length < 1000) break;
+      }
+      if (known.size) parsed = parseMetaReport(rows, stores, range, known);
+    }
+    const total = parsed.stats.reduce((a, s) => a + s.cost, 0);
+    const campaigns = new Set(parsed.stats.map((s) => s.campaign_id)).size;
+    const shared = new Set(parsed.stats.filter((s) => !s.store_id).map((s) => s.campaign_id)).size;
+    const res = await logRun(sb, client.id, 'meta_upload', async () => {
+      const x = await replaceAdStats(sb, client.id, 'meta', parsed.from, parsed.to, async () => parsed.stats, { widen: false });
+      return {
+        rows: x.rows,
+        message: `${USD2(total)} across ${campaigns} campaigns saved for ${x.from} to ${x.to}. Earlier Meta figures for those dates were replaced.` +
+          (shared ? ` ${shared} campaigns name no store, so their spend is split by each store's share of Facebook leads.` : ''),
+      };
+    });
+    revalidatePath(`/dashboard/wheeler-reports/c/${slug}`, 'layout');
+    return { ok: true, message: res.message };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+const check = ({ error }: { error: { message: string } | null }) => { if (error) throw new Error(error.message); };
+
 /** Media spend, Facebook spend (when Meta isn't connected) and sales, per store, for one month. */
 export async function saveMonthly(slug: string, _prev: Result, form: FormData): Promise<Result> {
   const { client, sb } = await setup(slug);
@@ -80,29 +124,60 @@ export async function saveMonthly(slug: string, _prev: Result, form: FormData): 
   const end = monthEnd(month);
   const stores = await loadStores(sb, client.id);
   const val = (name: string) => { const v = String(form.get(name) ?? '').trim(); return v === '' ? null : Number(v); };
+  // Only fields the user edited are written, so saving one column leaves the others alone.
+  const edited = (name: string) => form.has(name) && val(name) !== val(`was_${name}`);
+  // Facebook spend entered mid-month is what was spent so far, so spread it over those days only.
+  const today = todayInZone(client.timezone);
+  const fbEnd = today >= month && today < end ? today : end;
+  const notes: string[] = [];
   try {
     for (const s of stores) {
+      for (const v of [val(`media_${s.id}`), val(`fb_${s.id}`), val(`sales_${s.id}`)]) {
+        if (v != null && (!Number.isFinite(v) || v < 0)) throw new Error(`Check the numbers for ${s.name}.`);
+      }
+    }
+    const { count: synced, error: countErr } = await sb.from('wheeler_reports_ad_stats').select('id', { count: 'exact', head: true })
+      .eq('client_id', client.id).eq('platform', 'meta').neq('source', 'manual').lte('date_from', end).gte('date_to', month);
+    check({ error: countErr });
+    if (synced && stores.some((s) => edited(`fb_${s.id}`))) {
+      throw new Error('This month already has synced or uploaded Meta spend, so hand-entered Facebook spend would be counted twice.');
+    }
+
+    for (const s of stores) {
       const media = val(`media_${s.id}`), fb = val(`fb_${s.id}`), sales = val(`sales_${s.id}`);
-      for (const v of [media, fb, sales]) if (v != null && (!Number.isFinite(v) || v < 0)) throw new Error(`Check the numbers for ${s.name}.`);
 
-      if (media == null) await sb.from('wheeler_reports_media_spend').delete().eq('client_id', client.id).eq('store_id', s.id).eq('month', month);
-      else await sb.from('wheeler_reports_media_spend').upsert({ client_id: client.id, store_id: s.id, month, amount: media }, { onConflict: 'client_id,store_id,month' });
+      if (edited(`media_${s.id}`)) {
+        if (media == null) check(await sb.from('wheeler_reports_media_spend').delete().eq('client_id', client.id).eq('store_id', s.id).eq('month', month));
+        else check(await sb.from('wheeler_reports_media_spend').upsert({ client_id: client.id, store_id: s.id, month, amount: media }, { onConflict: 'client_id,store_id,month' }));
+      }
 
-      if (sales == null) await sb.from('wheeler_reports_sales').delete().eq('client_id', client.id).eq('store_id', s.id).eq('date_from', month).eq('date_to', end);
-      else await sb.from('wheeler_reports_sales').upsert({ client_id: client.id, store_id: s.id, date_from: month, date_to: end, units: sales }, { onConflict: 'client_id,store_id,date_from,date_to' });
+      if (edited(`sales_${s.id}`)) {
+        const monthRows = () => sb.from('wheeler_reports_sales').delete().eq('client_id', client.id).eq('store_id', s.id).gte('date_from', month).lte('date_to', end);
+        if (sales == null) {
+          // Clearing removes a hand-entered total; synced daily sales stay.
+          const { count, error } = await sb.from('wheeler_reports_sales').delete({ count: 'exact' }).eq('client_id', client.id).eq('store_id', s.id).eq('date_from', month).eq('date_to', end);
+          check({ error });
+          if (!count) notes.push(`${s.name}: synced sales were kept.`);
+        } else {
+          check(await sb.from('wheeler_reports_sales').upsert({ client_id: client.id, store_id: s.id, date_from: month, date_to: end, units: sales }, { onConflict: 'client_id,store_id,date_from,date_to' }));
+          check(await monthRows().or(`date_from.neq.${month},date_to.neq.${end}`));
+        }
+      }
 
-      const manualId = 'manual-' + s.id;
-      await sb.from('wheeler_reports_ad_stats').delete().eq('client_id', client.id).eq('platform', 'meta').eq('campaign_id', manualId).eq('date_from', month).eq('date_to', end);
-      if (fb != null && fb > 0) {
-        const { error } = await sb.from('wheeler_reports_ad_stats').insert({
-          client_id: client.id, platform: 'meta', date_from: month, date_to: end, campaign_id: manualId, campaign_name: 'Facebook spend (entered by hand)',
-          channel: 'Facebook', campaign_group: 'Manual', store_id: s.id, cost: fb, source: 'manual',
-        });
-        if (error) throw new Error(error.message);
+      if (edited(`fb_${s.id}`)) {
+        const manualId = 'manual-' + s.id;
+        const mine = () => sb.from('wheeler_reports_ad_stats').delete().eq('client_id', client.id).eq('platform', 'meta').eq('source', 'manual').eq('store_id', s.id).gte('date_from', month).lte('date_to', end);
+        if (fb != null && fb > 0) {
+          check(await sb.from('wheeler_reports_ad_stats').upsert({
+            client_id: client.id, platform: 'meta', date_from: month, date_to: fbEnd, campaign_id: manualId, campaign_name: `Facebook spend entered by hand (${s.name})`,
+            channel: 'Facebook', campaign_group: 'Manual', store_id: s.id, cost: fb, source: 'manual', updated_at: new Date().toISOString(),
+          }, { onConflict: 'client_id,platform,campaign_id,date_from,date_to' }));
+          check(await mine().or(`campaign_id.neq.${manualId},date_from.neq.${month},date_to.neq.${fbEnd}`));
+        } else check(await mine());
       }
     }
     revalidatePath(`/dashboard/wheeler-reports/c/${slug}`, 'layout');
-    return { ok: true, message: 'Saved. The report uses these figures right away.' };
+    return { ok: true, message: ['Saved. The report uses these figures right away.', ...notes].join(' ') };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e) };
   }

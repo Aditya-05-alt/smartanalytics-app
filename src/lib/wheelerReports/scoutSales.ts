@@ -1,10 +1,10 @@
 // Scout RV Sales API → Media Cost wheeler_reports_sales (A&L Motility deals).
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { addDays, todayInZone } from './dates';
 import { loadStores } from './data';
 import { env } from './env';
-import { SCOUT_AL_SLUG, SCOUT_AL_TENANT, scoutDailyLookbackDays } from './scoutLeads';
+import { SCOUT_AL_SLUG, SCOUT_AL_TENANT } from './scoutLeads';
+import { isCountedSale, planSalesWrite, saleDay, scoutSalesRange, soldWindowsFor } from './scoutSalesRules';
 import { logRun } from './sync';
 import type { Client, Store } from './types';
 
@@ -21,6 +21,8 @@ export type ScoutDeal = {
   deal_id?: string | null;
   deal_number?: string | null;
   sold_date?: string | null;
+  contract_date?: string | null;
+  deal_type?: string | null;
   condition?: string | null;
   sold_price?: number | null;
   sales_rep?: string | null;
@@ -70,12 +72,7 @@ function locationKeys(store: ScoutSaleStore | null | undefined): string[] {
     .filter(Boolean);
 }
 
-function soldDay(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const d = String(raw).slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
-}
-
+/** Deals whose sold date is in [from, to] (the only date Scout filters on). */
 export async function fetchScoutSales(opts: {
   apiKey: string;
   tenant: string;
@@ -115,14 +112,40 @@ export async function fetchScoutSales(opts: {
     total = Number(data.total ?? total);
     const batch = data.deals || [];
     all.push(...batch);
-    if (!data.has_more || !batch.length) break;
+    if (!data.has_more || !batch.length) return { deals: all, total };
     offset = data.next_offset != null ? Number(data.next_offset) : offset + batch.length;
   }
 
-  return { deals: all, total };
+  throw new Error('Scout sales API returned too many pages. Choose a shorter date range.');
 }
 
-/** Aggregate Scout deals into Media Cost daily sales rows (one unit per sold deal). */
+/** Every deal that could have a contract date in [from, to]. Filter with saleDay(). */
+export async function fetchScoutSalesByContract(opts: {
+  apiKey: string;
+  tenant: string;
+  from: string;
+  to: string;
+}): Promise<{ deals: ScoutDeal[]; total: number }> {
+  const today = new Date().toISOString().slice(0, 10);
+  const parts = await Promise.all(
+    soldWindowsFor(opts.from, opts.to, today).map((w) => fetchScoutSales({ ...opts, ...w, baseUrl: optSalesUrl() })),
+  );
+  const seen = new Set<string>();
+  const deals: ScoutDeal[] = [];
+  for (const d of parts.flatMap((p) => p.deals)) {
+    if (d.deal_id) {
+      if (seen.has(d.deal_id)) continue;
+      seen.add(d.deal_id);
+    }
+    deals.push(d);
+  }
+  if (deals.length && !deals.some((d) => saleDay(d))) {
+    throw new Error('Scout sales API returned no contract dates.');
+  }
+  return { deals, total: parts.reduce((s, p) => s + p.total, 0) };
+}
+
+/** Aggregate Scout deals into Media Cost daily sales rows (one unit per counted deal, by contract date). */
 export function aggregateScoutSalesByStoreDay(
   deals: ScoutDeal[],
   stores: Pick<Store, 'id' | 'lead_locations' | 'name'>[],
@@ -131,6 +154,7 @@ export function aggregateScoutSalesByStoreDay(
   rows: { store_id: string; date_from: string; date_to: string; units: number }[];
   unknownStores: Record<string, number>;
   skippedOutside: number;
+  excluded: number;
   unmatchedStoreDeals: number;
 } {
   const byLocation = new Map<string, string>();
@@ -142,16 +166,21 @@ export function aggregateScoutSalesByStoreDay(
   const counts = new Map<string, { store_id: string; day: string; units: number }>();
   const unknownStores: Record<string, number> = {};
   let skippedOutside = 0;
+  let excluded = 0;
   let unmatchedStoreDeals = 0;
 
   for (const deal of deals) {
-    const day = soldDay(deal.sold_date);
+    const day = saleDay(deal);
     if (!day) {
       skippedOutside++;
       continue;
     }
     if (day < opts.from || day > opts.to) {
       skippedOutside++;
+      continue;
+    }
+    if (!isCountedSale(deal)) {
+      excluded++;
       continue;
     }
 
@@ -182,18 +211,21 @@ export function aggregateScoutSalesByStoreDay(
     })),
     unknownStores,
     skippedOutside,
+    excluded,
     unmatchedStoreDeals,
   };
 }
 
 /**
  * Replace Media Cost sales for a date range with Scout Motility deals (A&L only).
- * Stores one row per store per sold day (units = deals that day).
+ * Stores one row per store per contract day (units = deals that day).
+ * `routine` runs (daily cron) leave hand-entered monthly totals alone.
  */
 export async function syncScoutSalesForClient(
   sb: SupabaseClient,
   client: Pick<Client, 'id' | 'slug' | 'timezone'>,
   range?: { from: string; to: string },
+  opts: { routine?: boolean } = {},
 ): Promise<{ ok: boolean; rows: number; message: string }> {
   if (client.slug !== SCOUT_AL_SLUG) {
     return { ok: false, rows: 0, message: 'Scout sales sync is only enabled for A&L RV Sales.' };
@@ -202,36 +234,48 @@ export async function syncScoutSalesForClient(
     return { ok: false, rows: 0, message: 'SCOUT_RV_API_KEY is missing on the server.' };
   }
 
-  const to =
-    range?.to ??
-    (client.slug === SCOUT_AL_SLUG ? new Date().toISOString().slice(0, 10) : todayInZone(client.timezone));
-  // Default matches daily cron (last N UTC days). Manual Data page always passes dates.
-  const from = range?.from ?? addDays(to, -(scoutDailyLookbackDays() - 1));
+  // Default matches the daily cron. Manual Data page always passes dates.
+  const today = new Date().toISOString().slice(0, 10);
+  const { from, to } = range ?? scoutSalesRange({ from: today, to: today });
+  const routine = opts.routine ?? !range;
 
   try {
     const stores = await loadStores(sb, client.id);
-    const salesUrl = optSalesUrl();
     const res = await logRun(sb, client.id, 'scout_sales', async () => {
-      const { deals, total } = await fetchScoutSales({
+      const { deals, total } = await fetchScoutSalesByContract({
         apiKey: env.scout.apiKey(),
         tenant: SCOUT_AL_TENANT,
         from,
         to,
-        baseUrl: salesUrl,
       });
+      if (deals.length < total) {
+        throw new Error(`Scout sales API returned ${deals.length} of ${total} deals. Saved sales were left unchanged.`);
+      }
       const agg = aggregateScoutSalesByStoreDay(deals, stores, { from, to });
 
-      // Drop prior sales in range (manual month rows or earlier Scout days).
-      const { error: delErr, count: deleted } = await sb
-        .from('wheeler_reports_sales')
-        .delete({ count: 'exact' })
-        .eq('client_id', client.id)
-        .lte('date_from', to)
-        .gte('date_to', from);
-      if (delErr) throw new Error(delErr.message);
+      const existing: { id: string; store_id: string; date_from: string; date_to: string; units: number }[] = [];
+      for (let i = 0; ; i += 1000) {
+        const { data, error } = await sb
+          .from('wheeler_reports_sales')
+          .select('id, store_id, date_from, date_to, units')
+          .eq('client_id', client.id)
+          .lte('date_from', to)
+          .gte('date_to', from)
+          .order('id')
+          .range(i, i + 999);
+        if (error) throw new Error(error.message);
+        existing.push(...(data ?? []));
+        if (!data || data.length < 1000) break;
+      }
 
-      for (let i = 0; i < agg.rows.length; i += 500) {
-        const chunk = agg.rows.slice(i, i + 500).map((r) => ({
+      const plan = planSalesWrite(agg.rows, existing, { from, to, keepManual: routine });
+      if ((routine || !deals.length) && plan.unitsBefore > 0 && plan.unitsAfter < plan.unitsBefore / 2) {
+        throw new Error(`Scout returned ${plan.unitsAfter} sales for ${from} to ${to}, but ${plan.unitsBefore} are saved. Saved sales were left unchanged.`);
+      }
+
+      // Write first, then drop days that no longer have sales, so a failure can't empty the range.
+      for (let i = 0; i < plan.write.length; i += 500) {
+        const chunk = plan.write.slice(i, i + 500).map((r) => ({
           ...r,
           client_id: client.id,
         }));
@@ -240,19 +284,26 @@ export async function syncScoutSalesForClient(
         });
         if (error) throw new Error(error.message);
       }
+      for (let i = 0; i < plan.removeIds.length; i += 100) {
+        const { error } = await sb
+          .from('wheeler_reports_sales')
+          .delete()
+          .eq('client_id', client.id)
+          .in('id', plan.removeIds.slice(i, i + 100));
+        if (error) throw new Error(error.message);
+      }
 
-      const units = agg.rows.reduce((s, r) => s + r.units, 0);
       const unknown = Object.entries(agg.unknownStores)
         .map(([k, n]) => `${k} (${n})`)
         .join(', ');
 
       return {
-        rows: agg.rows.length,
+        rows: plan.write.length,
         message:
-          `Scout sales: ${units} deals → ${agg.rows.length} store-days for ${from} to ${to}` +
-          (total ? ` (API total ${total})` : '') +
-          `. Replaced ${deleted ?? 0} prior sales rows.` +
-          (agg.skippedOutside ? ` ${agg.skippedOutside} outside dates skipped.` : '') +
+          `Scout sales: ${plan.unitsAfter} deals → ${plan.write.length} store-days for ${from} to ${to} by contract date` +
+          ` (was ${plan.unitsBefore}). Replaced ${plan.replaced} prior sales rows.` +
+          (agg.excluded ? ` ${agg.excluded} deals left out (deal type 3 or $0).` : '') +
+          (plan.kept.length ? ` Kept ${plan.kept.length} hand-entered monthly totals.` : '') +
           (unknown ? ` No store matched: ${unknown}.` : ''),
       };
     });
@@ -297,8 +348,8 @@ export function mapScoutDealsForList(
   const rows: ScoutSaleListRow[] = [];
 
   for (const deal of deals) {
-    const day = soldDay(deal.sold_date);
-    if (!day || day < opts.from || day > opts.to) continue;
+    const day = saleDay(deal);
+    if (!day || day < opts.from || day > opts.to || !isCountedSale(deal)) continue;
     const storeId = resolveDealStoreId(deal, stores);
     const storeName = nameOf(storeId);
     if (wantStore && wantStore !== 'All stores' && storeName !== wantStore) continue;

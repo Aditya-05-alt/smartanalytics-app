@@ -256,8 +256,8 @@ export async function fetchScoutLeads(opts: {
 }
 
 /**
- * Days re-pulled on each scheduled Scout sync (leads + sales).
- * Daily cron uses last 5 UTC days so Meta website leads and Motility sales stay fresh.
+ * Days re-pulled on each scheduled Scout leads sync.
+ * Daily cron uses last 5 UTC days so Meta website leads stay fresh. Sales: scoutSalesLookbackDays.
  */
 export const scoutDailyLookbackDays = () => {
   const n = Number(

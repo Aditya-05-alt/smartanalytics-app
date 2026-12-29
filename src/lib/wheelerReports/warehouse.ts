@@ -9,6 +9,11 @@ export const WAREHOUSE_QB_NAME_BY_SLUG: Record<string, string> = {
   'al-rv-sales': 'A&L RV Sales #10431',
 };
 
+/** Meta ad accounts of Scout-fed clients, used by the direct API when the client row has none set. */
+export const META_ACCOUNTS_BY_SLUG: Record<string, string[]> = {
+  'al-rv-sales': ['972140550428384'],
+};
+
 let sql: ReturnType<typeof postgres> | null = null;
 
 /** Shared pooler client. prepare: false is required on port 6543. */

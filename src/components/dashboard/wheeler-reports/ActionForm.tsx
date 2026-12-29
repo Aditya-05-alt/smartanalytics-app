@@ -1,6 +1,7 @@
 'use client';
 // A form bound to a server action that returns { ok, message }; shows the message under it.
-import { useActionState } from 'react';
+import { useActionState, useContext, useEffect } from 'react';
+import { FreezeNavContext } from './FreezeContext';
 
 type Result = { ok: boolean; message: string } | null;
 
@@ -13,6 +14,10 @@ export default function ActionForm({
   className?: string;
 }) {
   const [state, run, pending] = useActionState(action, null);
+  const invalidate = useContext(FreezeNavContext)?.invalidate;
+  // Drop the cached report so new spend shows the next time it opens.
+  // (Partial warehouse syncs report an error after saving, so this runs on any result.)
+  useEffect(() => { if (state && invalidate) invalidate(['report']); }, [state, invalidate]);
   return (
     <form action={run}>
       <div className={className}>

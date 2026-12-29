@@ -4,7 +4,7 @@ import { loadStores } from '@/lib/wheelerReports/data';
 import { isISODate, monthEnd, monthStart, rangeLabel, todayInZone } from '@/lib/wheelerReports/dates';
 import { env } from '@/lib/wheelerReports/env';
 import { SCOUT_AL_SLUG, SCOUT_AL_TENANT } from '@/lib/wheelerReports/scoutLeads';
-import { fetchScoutSales, mapScoutDealsForList } from '@/lib/wheelerReports/scoutSales';
+import { fetchScoutSalesByContract, mapScoutDealsForList } from '@/lib/wheelerReports/scoutSales';
 import { userClient } from '@/lib/wheelerReports/supabase/server';
 
 type SP = Promise<{
@@ -47,7 +47,7 @@ export default async function ReportSalesPage({
     errorMessage = 'SCOUT_RV_API_KEY is missing on the server.';
   } else {
     try {
-      const { deals } = await fetchScoutSales({
+      const { deals } = await fetchScoutSalesByContract({
         apiKey: env.scout.apiKey(),
         tenant: SCOUT_AL_TENANT,
         from,

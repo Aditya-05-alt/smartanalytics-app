@@ -1,6 +1,5 @@
 // Ops email for Media Cost cron / sync status (via Edge Function ops-notify-email).
 import 'server-only';
-import { MEDIA_COST_ADMIN_EMAILS } from './auth';
 import { adminClient } from './supabase/server';
 
 export type OpsEmailPayload = {
@@ -11,11 +10,19 @@ export type OpsEmailPayload = {
   to?: string[];
 };
 
-/** Send status mail to Media Cost admins (Avi / Shweta / Aditya). */
+/** Who gets the daily Media Cost email. */
+export function mediaCostCronRecipients(): string[] {
+  const list = (process.env.MEDIA_COST_CRON_EMAILS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return list.length ? list : ['aditya@brandmirchi.com'];
+}
+
 export async function sendMediaCostOpsEmail(
   payload: OpsEmailPayload,
 ): Promise<{ ok: boolean; note: string }> {
-  const to = payload.to?.length ? payload.to : [...MEDIA_COST_ADMIN_EMAILS];
+  const to = payload.to?.length ? payload.to : mediaCostCronRecipients();
   const body = {
     to,
     subject: payload.subject,

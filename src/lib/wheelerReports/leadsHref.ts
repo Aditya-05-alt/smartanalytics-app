@@ -5,6 +5,9 @@ export type LeadsHrefFilters = {
   source?: string;
   form?: string;
   campaign?: string;
+  /** Report row key behind `campaign`, plus the stores the report was filtered to. */
+  campaignKey?: string;
+  locations?: string;
   group?: string;
   leadType?: 'unlock_price' | 'financing' | 'other';
   /** Keep unique/all mode when drilling into lead counts. */
@@ -23,6 +26,8 @@ export function leadsHref(
   if (filters.source) q.set('source', filters.source);
   if (filters.form) q.set('form', filters.form);
   if (filters.campaign) q.set('campaign', filters.campaign);
+  if (filters.campaignKey) q.set('ckey', filters.campaignKey);
+  if (filters.locations) q.set('location', filters.locations);
   if (filters.group) q.set('group', filters.group);
   if (filters.leadType) q.set('lead_type', filters.leadType);
   if (filters.unique === false) q.set('unique', '0');

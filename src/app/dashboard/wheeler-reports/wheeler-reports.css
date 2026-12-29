@@ -635,6 +635,10 @@
   padding: 10px 14px;
   font-size: 13px;
 }
+.wr .alert.warn {
+  border-color: color-mix(in srgb, var(--orange) 45%, transparent);
+  background: color-mix(in srgb, var(--orange) 10%, transparent);
+}
 .wr .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 10px; align-items: end; }
 .wr .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .wr .login { max-width: 380px; margin: 10vh auto; padding: 0 16px; }

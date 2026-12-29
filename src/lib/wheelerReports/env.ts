@@ -33,12 +33,12 @@ export const env = {
     clientSecret: () => req('GOOGLE_ADS_CLIENT_SECRET'),
     refreshToken: () => req('GOOGLE_ADS_REFRESH_TOKEN'),
     loginCustomerId: () => opt('GOOGLE_ADS_LOGIN_CUSTOMER_ID').replace(/-/g, ''),
-    apiVersion: () => opt('GOOGLE_ADS_API_VERSION', 'v21'),
+    apiVersion: () => opt('GOOGLE_ADS_API_VERSION', 'v25'),
   },
   meta: {
     configured: () => !!process.env.META_ACCESS_TOKEN,
     accessToken: () => req('META_ACCESS_TOKEN'),
-    apiVersion: () => opt('META_API_VERSION', 'v23.0'),
+    apiVersion: () => opt('META_API_VERSION', 'v26.0'),
     leadActionTypes: () =>
       opt(
         'META_LEAD_ACTION_TYPES',

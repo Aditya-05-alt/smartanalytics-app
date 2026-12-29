@@ -9,7 +9,9 @@
 import { daysIncl, monthEnd, monthsIn, overlapDays, prorate } from './dates';
 import { SHARED_LABEL, channelFor, googleGroupFor } from './campaigns';
 import { SOURCE_COLUMNS, type SourceKey, formGroup, isExcludedLeadSource, isGoogleAds, isMeta, sourceBucket } from './leadSources';
-import type { AdStat, Lead, MediaSpend, OtherCost, Sale, Store } from './types';
+import { isManualMeta, isWarehouseMetaAccount, mainStore, metaCampaigns, metaLeadType, metaMatcher, unmatchedMetaLabel } from './metaCampaigns';
+import { inGap, spendCoverage, type SpendCoverage } from './spendCoverage';
+import type { AdStat, Lead, MediaSpend, OtherCost, Platform, Sale, Store } from './types';
 
 export type ReportInput = {
   stores: Pick<Store, 'id' | 'name' | 'sort'>[];
@@ -22,6 +24,21 @@ export type ReportInput = {
   to: string;
   /** When true (default), count one lead per person_hash. When false, count every form fill. */
   uniquePeople?: boolean;
+  /** Coverage across all stores when `ads` is filtered to some locations. */
+  coverage?: Record<Platform, SpendCoverage | null>;
+  /** Meta campaign names seen outside this range, for leads whose campaign has no spend here. */
+  knownCampaigns?: Record<string, string>;
+};
+
+export const adCoverage = (ads: AdStat[], from: string, to: string): Record<Platform, SpendCoverage | null> => ({
+  google: spendCoverage(ads.filter((a) => a.platform === 'google'), from, to),
+  meta: spendCoverage(ads.filter((a) => a.platform === 'meta'), from, to),
+});
+
+/** Coverage for a report filtered to some stores. Hand-entered Meta spend only covers the stores it was entered for. */
+export const scopedCoverage = (all: AdStat[], scoped: AdStat[], from: string, to: string) => {
+  const meta = all.filter((a) => a.platform === 'meta');
+  return adCoverage(meta.length && meta.every(isManualMeta) ? [...all.filter((a) => a.platform === 'google'), ...scoped.filter((a) => a.platform === 'meta')] : all, from, to);
 };
 
 export const ALL = 'All stores';
@@ -66,6 +83,11 @@ export function buildReport(input: ReportInput) {
   const share = (a: AdStat) => prorate(a.date_from, a.date_to, from, to);
   const google = ads.filter((a) => a.platform === 'google');
   const meta = ads.filter((a) => a.platform === 'meta');
+  const cov = input.coverage ?? adCoverage(ads, from, to);
+  // No spend data at all means "unknown", which the tables show as a dash.
+  const hasGoogle = !!cov.google, hasMeta = !!cov.meta;
+  const known = (has: boolean, v: number) => (has ? v : null);
+  const knownDiv = (has: boolean, a: number, b: number) => (has ? div(a, b) : null);
   // Channel tables unique independently (Scout summary: uniques counted per grouping).
   const channelUnique = <T extends Parameters<typeof uniqueLeadsByPerson>[0][number]>(rows: T[]) =>
     uniquePeople ? uniqueLeadsByPerson(rows) : rows;
@@ -77,13 +99,14 @@ export function buildReport(input: ReportInput) {
   // ----- Total spend by store, month by month ---------------------------------
   const spend: Record<string, number> = Object.fromEntries([...storeLabels, ALL].map((s) => [s, 0]));
   const basis: { month: string; kind: 'media' | 'ads' }[] = [];
+  const spendBreakdown = { media: 0, google: 0, meta: 0, other: 0 };
   for (const m of monthsIn(from, to)) {
     const mEnd = monthEnd(m), mFrom = from > m ? from : m, mTo = to < mEnd ? to : mEnd;
     const monthShare = overlapDays(m, mEnd, mFrom, mTo) / daysIncl(m, mEnd);
     const media = input.media.filter((r) => r.month === m);
     if (media.length) {
       basis.push({ month: m, kind: 'media' });
-      for (const r of media) { const v = r.amount * monthShare; spend[nameOf(r.store_id)] = (spend[nameOf(r.store_id)] || 0) + v; spend[ALL] += v; }
+      for (const r of media) { const v = r.amount * monthShare; spend[nameOf(r.store_id)] = (spend[nameOf(r.store_id)] || 0) + v; spend[ALL] += v; spendBreakdown.media += v; }
     } else {
       basis.push({ month: m, kind: 'ads' });
       for (const a of ads) {
@@ -91,12 +114,14 @@ export function buildReport(input: ReportInput) {
         if (!v) continue;
         if (a.store_id) spend[nameOf(a.store_id)] = (spend[nameOf(a.store_id)] || 0) + v;
         spend[ALL] += v;
+        spendBreakdown[a.platform] += v;
       }
     }
     for (const c of input.other.filter((r) => r.month === m)) {
       const v = c.amount * monthShare;
       if (c.store_id) spend[nameOf(c.store_id)] = (spend[nameOf(c.store_id)] || 0) + v;
       spend[ALL] += v;
+      spendBreakdown.other += v;
     }
   }
 
@@ -122,10 +147,11 @@ export function buildReport(input: ReportInput) {
   const gSpendEarly = sum(google, (a) => a.cost * share(a));
   const mSpendEarly = sum(meta, (a) => a.cost * share(a));
   const channelSpend = (key: SourceKey): number | null => {
-    if (key === 'google_ads') return google.length ? gSpendEarly : null;
-    if (key === 'facebook') return meta.length ? mSpendEarly : null;
+    if (key === 'google_ads') return known(hasGoogle, gSpendEarly);
+    if (key === 'facebook') return known(hasMeta, mSpendEarly);
     return null;
   };
+  const hasTotal = hasGoogle || hasMeta || basis.some((b) => b.kind === 'media') || input.other.some((c) => overlapDays(c.month, monthEnd(c.month), from, to) > 0);
   const allChannelSpend = spend[ALL] || 0;
   const leadsByChannel = [
     ...SOURCE_COLUMNS.map((c) => {
@@ -149,8 +175,8 @@ export function buildReport(input: ReportInput) {
       source_key: 'all' as const,
       leads: leadsTotal,
       share: leadsTotal ? 1 : 0,
-      spend: allChannelSpend,
-      cost_per_lead: div(allChannelSpend, leadsTotal),
+      spend: known(hasTotal, allChannelSpend),
+      cost_per_lead: knownDiv(hasTotal, allChannelSpend, leadsTotal),
     },
   ];
 
@@ -199,7 +225,7 @@ export function buildReport(input: ReportInput) {
   const googleByStore = [...gLabels, ALL].map((s) => {
     const sp = s === ALL ? sum(google, (a) => a.cost * share(a)) : sum(google.filter((a) => (a.store_id ? nameOf(a.store_id) : SHARED_LABEL) === s), (a) => a.cost * share(a));
     const n = s === ALL ? gLeads.length : gLeads.filter((l) => gStoreOf(l) === s).length;
-    return { store: s, spend: sp, leads: n, cost_per_lead: div(sp, n) };
+    return { store: s, spend: known(hasGoogle, sp), leads: n, cost_per_lead: knownDiv(hasGoogle, sp, n) };
   }).filter((r) => r.store === ALL || r.store !== SHARED_LABEL || r.spend || r.leads);
 
   // ----- Google Ads by campaign group -----------------------------------------
@@ -226,9 +252,9 @@ export function buildReport(input: ReportInput) {
     allG.leads++;
   }
   const groupRow = (group: string, g: Agg) => ({
-    group, campaigns: g.campaigns.size, cost: g.cost, impressions: Math.round(g.impressions), clicks: Math.round(g.clicks),
+    group, campaigns: g.campaigns.size, cost: known(hasGoogle, g.cost), impressions: known(hasGoogle, Math.round(g.impressions)), clicks: known(hasGoogle, Math.round(g.clicks)),
     cpc: div(g.cost, g.clicks), ctr: div(g.clicks, g.impressions), search_is: g.isElig ? g.isImpr / g.isElig : null,
-    leads: g.leads, cost_per_lead: div(g.cost, g.leads),
+    leads: g.leads, cost_per_lead: knownDiv(hasGoogle, g.cost, g.leads),
   });
   const googleByGroup = [
     ...Object.entries(groups).sort((a, b) => b[1].cost - a[1].cost).map(([k, g]) => groupRow(k, g)),
@@ -261,14 +287,14 @@ export function buildReport(input: ReportInput) {
   const locRow = (location: string, g: Agg) => ({
     location,
     campaigns: g.campaigns.size,
-    cost: g.cost,
-    impressions: Math.round(g.impressions),
-    clicks: Math.round(g.clicks),
+    cost: known(hasGoogle, g.cost),
+    impressions: known(hasGoogle, Math.round(g.impressions)),
+    clicks: known(hasGoogle, Math.round(g.clicks)),
     cpc: div(g.cost, g.clicks),
     ctr: div(g.clicks, g.impressions),
     search_is: g.isElig ? g.isImpr / g.isElig : null,
     leads: g.leads,
-    cost_per_lead: div(g.cost, g.leads),
+    cost_per_lead: knownDiv(hasGoogle, g.cost, g.leads),
   });
   const googleByLocation = [
     ...Object.entries(locGroups)
@@ -298,17 +324,18 @@ export function buildReport(input: ReportInput) {
   const sharedMetaSpend = metaSpendOf(meta.filter((a) => !a.store_id));
   const fbLeadsForStore = (s: string) => fbLeads.filter((l) => nameOf(l.store_id) === s).length;
   const fbLeadAllocBase = sum(storeLabels, (s) => fbLeadsForStore(s));
+  const manualOnly = meta.length > 0 && meta.every(isManualMeta);
   const metaByStore = [...storeLabels, SHARED_LABEL, ALL].map((s) => {
     if (s === ALL) {
       const sp = metaSpendOf(meta);
       const n = metaHasPlatformLeads ? metaPlatformLeads(meta) : fbLeads.length;
-      return { store: s, spend: sp, leads: n, cost_per_lead: div(sp, n) };
+      return { store: s, spend: known(hasMeta, sp), leads: n, cost_per_lead: knownDiv(hasMeta, sp, n) };
     }
     if (s === SHARED_LABEL) {
       // Only leftover shared Meta when there are no store leads to allocate by.
       const sp = fbLeadAllocBase > 0 ? 0 : sharedMetaSpend;
       const n = metaHasPlatformLeads ? metaPlatformLeads(meta.filter((a) => !a.store_id)) : 0;
-      return { store: s, spend: sp, leads: n, cost_per_lead: div(sp, n) };
+      return { store: s, spend: known(hasMeta, sp), leads: n, cost_per_lead: knownDiv(hasMeta, sp, n) };
     }
     const directRows = meta.filter((a) => a.store_id && nameOf(a.store_id) === s);
     const direct = metaSpendOf(directRows);
@@ -316,70 +343,54 @@ export function buildReport(input: ReportInput) {
     const allocated = fbLeadAllocBase > 0 ? sharedMetaSpend * (storeFb / fbLeadAllocBase) : 0;
     const sp = direct + allocated;
     const n = metaHasPlatformLeads ? metaPlatformLeads(directRows) : storeFb;
-    return { store: s, spend: sp, leads: n, cost_per_lead: div(sp, n) };
+    // Hand-entered spend left blank for this store is missing, unlike a synced store that spent nothing.
+    const has = hasMeta && !(manualOnly && !directRows.length);
+    return { store: s, spend: known(has, sp), leads: n, cost_per_lead: knownDiv(has, sp, n) };
   }).filter((r) => r.store !== SHARED_LABEL || r.spend);
 
-  const typeOfLead = (l: Lead) => {
-    const m = l.medium.toLowerCase().trim();
-    if (m === 'cpc' || m === 'paid' || m.startsWith('paid ')) return 'Paid';
-    if (m === 'referral') return 'Referral';
-    return 'Organic';
-  };
-  // Account-daily only (wh-acct-*). Campaign-daily warehouse rows also use
-  // campaign_group "Warehouse" but must stay real campaigns for Facebook by campaign.
-  const isWarehouseMetaRow = (a: AdStat) => a.campaign_id.startsWith('wh-acct-');
-  type MetaAgg = { name: string; type: string; spend: number | null; impressions: number; clicks: number; platform_leads: number; leads: Lead[]; warehouseAcct?: boolean };
+  const storeName = (id: string) => stores.find((s) => s.id === id)?.name;
+  const campInfo = metaCampaigns(meta, from, to, storeName);
+  type MetaAgg = { key: string | null; name: string; type: string; spend: number | null; impressions: number; clicks: number; platform_leads: number; leads: Lead[]; warehouseAcct?: boolean; manual?: boolean };
   const camps = new Map<string, MetaAgg>();
   for (const a of meta) {
+    const info = campInfo.get(a.campaign_id)!;
     const c = camps.get(a.campaign_id) ?? {
-      name: a.campaign_name || 'Meta campaign ' + a.campaign_id,
+      key: a.campaign_id,
+      name: info.name,
       type: 'Paid',
       spend: 0,
       impressions: 0,
       clicks: 0,
       platform_leads: 0,
       leads: [],
-      warehouseAcct: isWarehouseMetaRow(a),
+      warehouseAcct: isWarehouseMetaAccount(a.campaign_id),
+      manual: info.manual,
     };
     const f = share(a);
     c.spend = (c.spend ?? 0) + a.cost * f; c.impressions += a.impressions * f; c.clicks += a.clicks * f; c.platform_leads += (a.platform_leads ?? 0) * f;
-    if (isWarehouseMetaRow(a)) c.warehouseAcct = true;
     camps.set(a.campaign_id, c);
   }
-  // Map website FB leads onto Meta campaigns by campaign id, then by store's Meta campaign.
-  // Warehouse Meta is account-daily (wh-acct-*) — paid Scout leads never match those IDs,
-  // so attach paid website leads to the account spend row for Cost / lead.
-  const metaIdByStore = new Map<string, string>();
-  for (const a of meta) {
-    if (a.store_id && !metaIdByStore.has(a.store_id)) metaIdByStore.set(a.store_id, a.campaign_id);
-  }
-  const warehouseAcctIds = [...camps.entries()].filter(([, c]) => c.warehouseAcct).map(([id]) => id);
-  const warehouseMetaOnly = meta.length > 0 && meta.every(isWarehouseMetaRow);
+  const matchMeta = metaMatcher(campInfo, cov.meta);
   for (const l of fbLeads) {
-    const id = l.campaign.trim();
-    const byStore = l.store_id ? metaIdByStore.get(l.store_id) : undefined;
-    const paid = typeOfLead(l) === 'Paid';
-    const key =
-      id && camps.has(id) ? id
-        : byStore && camps.has(byStore) ? byStore
-          : warehouseMetaOnly && paid && warehouseAcctIds.length ? warehouseAcctIds[0]
-            : id ? 'utm:' + id
-              : 'none:' + typeOfLead(l);
-    const c = camps.get(key) ?? {
-      name: id ? (/^\d{6,}$/.test(id) ? 'Meta campaign ' + id : id) : typeOfLead(l) === 'Paid' ? 'Paid, no campaign tagged' : typeOfLead(l) === 'Referral' ? 'facebook.com referral' : 'Organic, no campaign tagged',
-      type: typeOfLead(l), spend: null, impressions: 0, clicks: 0, platform_leads: 0, leads: [],
-    };
+    const key = matchMeta(l);
+    const c = camps.get(key) ?? { key, name: '', type: metaLeadType(l), spend: null, impressions: 0, clicks: 0, platform_leads: 0, leads: [] };
     c.leads.push(l);
     camps.set(key, c);
+  }
+  for (const [key, c] of camps) {
+    if (c.spend == null) c.name = unmatchedMetaLabel(key, input.knownCampaigns, mainStore(c.leads, storeName));
   }
   // Website-lead counts always prefer Scout when present; platform_leads is fallback only.
   const fbLeadTotal = metaHasPlatformLeads ? metaPlatformLeads(meta) : fbLeads.length;
   const metaLeadCount = (c: Pick<MetaAgg, 'platform_leads' | 'leads'>) =>
     metaHasPlatformLeads ? Math.round(c.platform_leads) : c.leads.length;
-  const metaRow = (c: Pick<MetaAgg, 'name' | 'type' | 'spend' | 'impressions' | 'clicks' | 'platform_leads' | 'leads' | 'warehouseAcct'>) => {
+  const metaRow = (c: MetaAgg) => {
     const leadN = metaLeadCount(c);
+    // Rows without ad delivery data (no spend match, or hand-entered spend) show dashes.
+    const noTraffic = c.spend == null || (!!c.manual && !c.impressions && !c.clicks);
     return {
-      campaign: c.name, type: c.type, spend: c.spend, impressions: Math.round(c.impressions), clicks: Math.round(c.clicks),
+      campaign: c.name, type: c.type, spend: c.spend,
+      impressions: noTraffic ? null : Math.round(c.impressions), clicks: noTraffic ? null : Math.round(c.clicks),
       ctr: div(c.clicks, c.impressions), cpc: c.spend == null ? null : div(c.spend, c.clicks), platform_leads: Math.round(c.platform_leads),
       // Keep Website leads / CPL / share on the same lead denominator.
       leads: leadN, share: div(leadN, fbLeadTotal) ?? 0,
@@ -388,13 +399,15 @@ export function buildReport(input: ReportInput) {
       payment_calc: c.leads.filter((l) => l.lead_type === 'financing').length,
       other_forms: c.leads.filter((l) => l.lead_type !== 'unlock_price' && l.lead_type !== 'financing').length,
       // Warehouse account rows roll up many UTM campaigns — don't filter leads by this label.
-      link_campaign: c.warehouseAcct || c.name === 'All Facebook' ? null : c.name,
+      link_campaign: c.warehouseAcct || c.key == null ? null : c.name,
+      // Exact row key for the drill-down (labels can repeat and don't always equal the lead's tag).
+      link_key: c.warehouseAcct ? null : c.key,
     };
   };
   const metaList = [...camps.values()];
   const metaByCampaign = [
     ...metaList.map(metaRow).filter((r) => r.leads || r.spend || r.platform_leads).sort((a, b) => (b.spend ?? 0) - (a.spend ?? 0) || b.leads - a.leads),
-    metaRow({ name: 'All Facebook', type: '', spend: sum(meta, (a) => a.cost * share(a)), impressions: sum(metaList, (c) => c.impressions), clicks: sum(metaList, (c) => c.clicks), platform_leads: sum(metaList, (c) => c.platform_leads), leads: fbLeads }),
+    metaRow({ key: null, name: 'All Facebook', type: '', spend: known(hasMeta, mSpendEarly), manual: manualOnly, impressions: sum(metaList, (c) => c.impressions), clicks: sum(metaList, (c) => c.clicks), platform_leads: sum(metaList, (c) => c.platform_leads), leads: fbLeads }),
   ];
 
   // ----- Other costs -----------------------------------------------------------
@@ -439,7 +452,14 @@ export function buildReport(input: ReportInput) {
 
   // ----- Sales -----------------------------------------------------------------
   // Sales entered for a period (usually a month) are spread evenly over it, like spend.
-  const sales = input.sales.filter((s) => overlapDays(s.date_from, s.date_to, from, to) > 0);
+  // A month total entered for a store replaces that store's daily rows in the same month.
+  const monthTotals = new Set(input.sales.filter((s) => s.date_from.endsWith('-01') && s.date_to === monthEnd(s.date_from)).map((s) => `${s.store_id}|${s.date_from}`));
+  const sales = input.sales
+    .filter((s) => overlapDays(s.date_from, s.date_to, from, to) > 0)
+    .filter((s) => {
+      const m = s.date_from.slice(0, 7) + '-01';
+      return !monthTotals.has(`${s.store_id}|${m}`) || (s.date_from === m && s.date_to === monthEnd(m));
+    });
   const salesShare = (s: Sale) => s.units * prorate(s.date_from, s.date_to, from, to);
   const salesByStore = [...stores.map((s) => s.name), ALL].map((s) => {
     const units = sum(sales.filter((x) => s === ALL || nameOf(x.store_id) === s), salesShare);
@@ -456,25 +476,24 @@ export function buildReport(input: ReportInput) {
   const kpis = {
     total_spend: spend[ALL], leads: totalLeadsKpi, cost_per_lead: div(spend[ALL], totalLeadsKpi),
     sales: sales.length ? units : null, cost_per_sale: sales.length ? div(spend[ALL], units) : null,
-    google_spend: google.length ? gSpend : null, google_leads: gLeads.length, google_cpl: google.length ? div(gSpend, gLeads.length) : null,
-    meta_spend: meta.length ? mSpend : null,
-    meta_leads: metaHasPlatformLeads ? metaPlatformLeads(meta) : fbLeads.length,
-    meta_cpl: meta.length
-      ? div(mSpend, metaHasPlatformLeads ? metaPlatformLeads(meta) : fbLeads.length)
-      : null,
+    google_spend: known(hasGoogle, gSpend), google_leads: gLeads.length, google_cpl: knownDiv(hasGoogle, gSpend, gLeads.length),
+    meta_spend: known(hasMeta, mSpend),
+    meta_leads: fbLeadTotal,
+    meta_cpl: knownDiv(hasMeta, mSpend, fbLeadTotal),
   };
 
   // What data the range has, so the page can say what is missing.
-  const span = (rows: { date_from: string; date_to: string }[]) =>
-    rows.length ? { from: rows.reduce((a, r) => (r.date_from < a ? r.date_from : a), rows[0].date_from), to: rows.reduce((a, r) => (r.date_to > a ? r.date_to : a), rows[0].date_to) } : null;
   const coverage = {
-    google: span(google),
-    meta: span(meta),
+    google: cov.google,
+    meta: cov.meta,
     leads: leads.length ? { from: leads.reduce((a, l) => (l.lead_date < a ? l.lead_date : a), leads[0].lead_date), to: leads.reduce((a, l) => (l.lead_date > a ? l.lead_date : a), leads[0].lead_date) } : null,
+    spend: hasTotal,
+    /** Paid Facebook leads on days inside a gap in Meta spend data. */
+    metaLeadsInGap: fbLeads.filter((l) => metaLeadType(l) === 'Paid' && inGap(cov.meta, l.lead_date)).length,
     sales: sales.length > 0,
   };
 
-  return { from, to, basis, kpis, leadsByStore, leadsByChannel, googleByStore, googleByGroup, googleByLocation, metaByStore, metaByCampaign, otherByStore, otherByHead, leadsByForm, salesByStore, coverage };
+  return { from, to, basis, kpis, spendBreakdown, leadsByStore, leadsByChannel, googleByStore, googleByGroup, googleByLocation, metaByStore, metaByCampaign, otherByStore, otherByHead, leadsByForm, salesByStore, coverage };
 }
 
 export type Report = ReturnType<typeof buildReport>;
