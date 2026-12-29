@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import KpiCard from '../KpiCard';
 import Delta from '../Delta';
 import { useClient } from '../ClientContext';
@@ -103,13 +103,15 @@ function buildPairedSeries(dateList, series, compareDateList, compareSeries) {
 
 const DENSE_CHART_DAY_THRESHOLD = 16;
 
-/** Evenly spaced X-axis indices for long month ranges (always includes first + last). */
-function pickTickIndices(n, desired = 8) {
-  if (n <= 0) return new Set();
-  if (n <= desired) return new Set(Array.from({ length: n }, (_, i) => i));
-  const step = (n - 1) / (desired - 1);
+const ROTATED_LABEL_MIN_PX = 15;
+const ROTATED_AXIS_PX = 56;
+
+/** Label every day when the rotated labels fit; otherwise every Nth day. */
+function pickTickIndices(n, width) {
   const set = new Set();
-  for (let i = 0; i < desired; i++) set.add(Math.round(i * step));
+  if (n <= 0) return set;
+  const step = width > 0 ? Math.max(1, Math.ceil((n * ROTATED_LABEL_MIN_PX) / width)) : 1;
+  for (let i = 0; i < n; i += step) set.add(i);
   return set;
 }
 
@@ -213,10 +215,24 @@ function KpiRowChart({
   const chartSeries = compareEnabled ? pairedSeries : displaySeries;
   const isDenseChart = chartSeries.length >= DENSE_CHART_DAY_THRESHOLD;
   const isSingleDay = chartSeries.length === 1;
+  const [plotEl, setPlotEl] = useState(null);
+  const [plotWidth, setPlotWidth] = useState(0);
+  useEffect(() => {
+    if (!plotEl || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => setPlotWidth(entry.contentRect.width));
+    observer.observe(plotEl);
+    return () => observer.disconnect();
+  }, [plotEl]);
   const tickIdx = useMemo(
-    () => pickTickIndices(chartSeries.length, isDenseChart ? 8 : chartSeries.length),
-    [chartSeries.length, isDenseChart]
+    () => pickTickIndices(chartSeries.length, isDenseChart ? plotWidth : 0),
+    [chartSeries.length, isDenseChart, plotWidth]
   );
+  const renderTick = (item) => {
+    const label = compareEnabled
+      ? item.label
+      : isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date);
+    return isDenseChart ? <span className="kpi-inline-date-rot">{label}</span> : label;
+  };
 
   const max = useMemo(() => {
     if (compareEnabled) {
@@ -329,7 +345,14 @@ function KpiRowChart({
               </div>
             ) : (
               <>
-            <div className="kpi-big-y">
+            <div
+              className="kpi-big-y"
+              style={
+                isDenseChart
+                  ? { paddingBottom: chartMode === 'bar' ? ROTATED_AXIS_PX + 32 : ROTATED_AXIS_PX + 2 }
+                  : undefined
+              }
+            >
               {yTicks.map((tick, i) => (
                 <div key={`y-${i}-${tick}`} className="kpi-big-y-row">
                   <span>{compact(tick)}</span>
@@ -337,7 +360,10 @@ function KpiRowChart({
               ))}
             </div>
 
-            <div className={`kpi-inline-plot ${isDenseChart ? 'kpi-inline-plot--dense' : ''}`}>
+            <div
+              ref={setPlotEl}
+              className={`kpi-inline-plot ${isDenseChart ? 'kpi-inline-plot--dense' : ''}`}
+            >
               {chartMode === 'bar' ? (
                 <div
                   className={[
@@ -425,18 +451,14 @@ function KpiRowChart({
                               : dayLabel(item.date)
                           }
                         >
-                          {showTick
-                            ? (compareEnabled
-                              ? item.label
-                              : (isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date)))
-                            : ''}
+                          {showTick ? renderTick(item) : ''}
                         </div>
                       );
                     })}
                   </div>
                 </div>
               ) : (
-                <div className="kpi-inline-line">
+                <div className={`kpi-inline-line${isDenseChart ? ' kpi-inline-line--dense' : ''}`}>
                   <svg
                     width="100%"
                     height="220"
@@ -498,9 +520,11 @@ function KpiRowChart({
                     style={
                       isSingleDay
                         ? undefined
-                        : {
-                            gridTemplateColumns: `repeat(${Math.max(chartSeries.length, 1)}, minmax(0, 1fr))`,
-                          }
+                        : isDenseChart
+                          ? undefined
+                          : {
+                              gridTemplateColumns: `repeat(${Math.max(chartSeries.length, 1)}, minmax(0, 1fr))`,
+                            }
                     }
                   >
                     {(compareEnabled ? pairedSeries : displaySeries).map((item, index) => {
@@ -509,17 +533,18 @@ function KpiRowChart({
                         <div
                           key={`line-${index}`}
                           className={`kpi-inline-date${showTick ? '' : ' kpi-inline-date--muted'}`}
+                          style={
+                            isDenseChart
+                              ? { left: `${(index / Math.max(chartSeries.length - 1, 1)) * 100}%` }
+                              : undefined
+                          }
                           title={
                             compareEnabled
                               ? `${dayLabel(item.curDate)} vs ${dayLabel(item.cmpDate)}`
                               : dayLabel(item.date)
                           }
                         >
-                          {showTick
-                            ? (compareEnabled
-                              ? item.label
-                              : (isDenseChart ? dayLabelShort(item.date) : dayLabel(item.date)))
-                            : ''}
+                          {showTick ? renderTick(item) : ''}
                         </div>
                       );
                     })}

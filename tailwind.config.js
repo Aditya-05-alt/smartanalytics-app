@@ -8,8 +8,8 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        display: ['var(--font-roboto)', 'Roboto', 'system-ui', 'sans-serif'],
-        sans: ['var(--font-roboto)', 'Roboto', 'system-ui', 'sans-serif'],
+        display: ['var(--font-roboto, Roboto)', 'Roboto', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-roboto, Roboto)', 'Roboto', 'system-ui', 'sans-serif'],
       },
       colors: {
         bg: 'var(--bg)',

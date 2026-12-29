@@ -136,6 +136,7 @@ export default function CampaignChart({
       }
       typeRef.current = type;
       readyRef.current = true;
+      Chart.defaults.font.family = getComputedStyle(canvasRef.current).fontFamily;
       chartRef.current = new Chart(canvasRef.current, {
         type,
         data: parsedData(),

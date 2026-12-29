@@ -1,10 +1,12 @@
-import { Roboto } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import { ThemeProvider, NO_FLASH_SCRIPT } from '@/components/ui/ThemeProvider';
 
-const roboto = Roboto({
-  subsets: ['latin'],
-  weight: ['300', '400', '500', '700', '900'],
+// Bundled locally so Roboto loads even when Google Fonts is unreachable at build time.
+const roboto = localFont({
+  src: './fonts/Roboto-latin.woff2',
+  weight: '100 900',
+  style: 'normal',
   display: 'swap',
   variable: '--font-roboto',
 });

@@ -97,7 +97,7 @@ html {
 
 * { -webkit-tap-highlight-color: transparent; }
 
-html { font-size: 14px; font-family: var(--font-roboto), "Roboto", system-ui, -apple-system, sans-serif; }
+html { font-size: 14px; font-family: var(--font-roboto, "Roboto"), "Roboto", system-ui, -apple-system, sans-serif; }
 
 html, body {
   background: var(--bg);
@@ -5414,9 +5414,9 @@ button.adc-dealer-link {
   overflow: visible;
 }
 .kpi-inline-plot--dense {
-  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-clip-margin: 12px;
   overflow-y: visible;
-  padding-bottom: 2px;
 }
 .kpi-inline-bar-wrap {
   flex: 1;
@@ -5587,6 +5587,54 @@ button.adc-dealer-link {
   display: grid;
   gap: 6px;
   padding: 4px 6px 0 6px;
+}
+/* Per-day rotated labels for long ranges */
+.kpi-inline-bar-dates--dense {
+  height: 56px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.kpi-inline-line--dense {
+  height: auto;
+  border-left: 0;
+  border-bottom: 0;
+  background: none;
+}
+.kpi-inline-line--dense svg {
+  border-left: 1px solid var(--bd);
+  border-bottom: 1px solid var(--bd);
+  background: linear-gradient(to top, rgba(255,255,255,.06) 1px, transparent 1px) 0 0 / 100% 25%;
+}
+.kpi-inline-line-dates--dense {
+  position: relative;
+  display: block;
+  width: auto;
+  height: 56px;
+  margin: 0 8px 0 3px;
+  padding: 0;
+}
+.kpi-inline-bar-dates--dense .kpi-inline-date,
+.kpi-inline-line-dates--dense .kpi-inline-date {
+  position: relative;
+  height: 100%;
+  overflow: visible;
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+  word-break: normal;
+}
+.kpi-inline-line-dates--dense .kpi-inline-date {
+  position: absolute;
+  top: 0;
+  width: 0;
+}
+.kpi-inline-date-rot {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  writing-mode: vertical-rl;
+  transform: translateX(-50%) rotate(180deg);
+  white-space: nowrap;
 }
 .kpi {
   background: var(--s2);
