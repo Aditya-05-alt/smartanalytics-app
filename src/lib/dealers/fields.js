@@ -1,3 +1,5 @@
+import { normalizeVdpAccountId } from '@/lib/dealers/accountIds';
+
 export const HOOT_TABLE = 'smart_hoot_config';
 export const GA4_TABLE = 'smart_ga4_config';
 
@@ -196,7 +198,7 @@ export function bodyToPayload(body) {
   }
   const invTypeRawKey = normalizeInvTypeRawKey(body?.invTypeRawKey);
   const websitePlatform = String(body?.websitePlatform || '').trim() || null;
-  const ga4CustomerId = String(body?.ga4CustomerId || '').trim();
+  const ga4CustomerId = normalizeVdpAccountId(body?.ga4CustomerId);
   const ga4PropertyId = normalizeGa4PropertyId(body?.ga4PropertyId);
   const accountName =
     String(body?.accountName || '').trim() || customerName || null;

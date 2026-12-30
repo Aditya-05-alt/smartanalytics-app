@@ -7,6 +7,10 @@ import {
   fetchVdpOverviewBundle,
   vdpTokensFromBundles,
 } from '@/lib/reportGeneration/vdpFillData';
+import {
+  googleAdsCustomerId,
+  ownsSharedGoogleAdsCampaigns,
+} from '@/lib/dealers/accountIds';
 
 const EMPTY = {
   vdp_views: 0,
@@ -385,7 +389,9 @@ async function fetchAdsAggregate(customerId, startDate, endDate) {
   const empty = emptyAds();
   const supabase = serviceClient();
   if (!supabase) return empty;
-  const cid = String(customerId || '').replace(/\D/g, '');
+  // Suffixed VDP ids (…A, …B) share one Google Ads customer. Only A carries spend.
+  if (!ownsSharedGoogleAdsCampaigns(customerId)) return empty;
+  const cid = googleAdsCustomerId(customerId);
   if (!cid) return empty;
 
   try {

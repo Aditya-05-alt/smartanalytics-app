@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createClient } from '@supabase/supabase-js';
+import { normalizeVdpAccountId } from '@/lib/dealers/accountIds';
 
 /** Known demo keys kept for check URLs / bookmarks. */
 export const DEMO_REPORT_ACCOUNTS = Object.freeze([
@@ -32,9 +33,9 @@ function serviceClient() {
 }
 
 function normalizeAccount(row) {
-  const ga4CustomerId = String(row.ga4_customer_id || row.ga4CustomerId || '')
-    .replace(/\D/g, '')
-    .trim();
+  const ga4CustomerId = normalizeVdpAccountId(
+    row.ga4_customer_id || row.ga4CustomerId || ''
+  );
   if (!ga4CustomerId) return null;
   const label = String(row.customer_name || row.label || ga4CustomerId).trim();
   const key = String(row.key || row.id || ga4CustomerId)
@@ -107,13 +108,13 @@ export async function listReportAccounts() {
 export function getDemoAccount(clientId) {
   const id = String(clientId || '').trim().toLowerCase();
   if (!id) return null;
-  const digits = id.replace(/\D/g, '');
+  const accountId = normalizeVdpAccountId(clientId);
   return (
     DEMO_REPORT_ACCOUNTS.find(
       (acct) =>
         acct.id === id ||
         acct.key === id ||
-        acct.ga4CustomerId === digits
+        acct.ga4CustomerId === accountId
     ) || null
   );
 }
@@ -134,18 +135,26 @@ export async function getReportAccount(clientId) {
     };
   }
 
-  const digits = raw.replace(/\D/g, '');
+  const accountId = normalizeVdpAccountId(raw);
   const supabase = serviceClient();
-  if (!supabase || !digits) return null;
+  if (!supabase || !accountId) return null;
 
-  const { data, error } = await supabase
-    .from('smart_hoot_config')
-    .select('id, customer_name, ga4_customer_id, ga4_property_id, is_active')
-    .eq('ga4_customer_id', digits)
-    .eq('is_active', true)
-    .limit(1)
-    .maybeSingle();
+  const lookupIds = [accountId];
+  // A bare shared Google Ads id resolves to the campaign-owner VDP account.
+  if (/^\d{6,}$/.test(accountId)) lookupIds.push(`${accountId}A`);
 
-  if (error || !data) return null;
-  return normalizeAccount(data);
+  for (const lookupId of lookupIds) {
+    const { data, error } = await supabase
+      .from('smart_hoot_config')
+      .select('id, customer_name, ga4_customer_id, ga4_property_id, is_active')
+      .eq('ga4_customer_id', lookupId)
+      .eq('is_active', true)
+      .limit(1)
+      .maybeSingle();
+
+    if (error) return null;
+    if (data) return normalizeAccount(data);
+  }
+
+  return null;
 }
